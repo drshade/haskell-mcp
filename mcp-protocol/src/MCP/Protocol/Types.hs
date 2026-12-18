@@ -129,9 +129,11 @@ instance ToJSON Content where
 instance FromJSON Content where
   parseJSON = withObject "Content" $ \o -> do
     inner <- parseInner o
-    case KM.lookup "annotations" o of
-      Just anns -> ContentAnnotated <$> parseJSON anns <*> pure inner
-      Nothing   -> pure inner
+    case inner of
+      ContentUnknown _ -> pure inner
+      _ -> case KM.lookup "annotations" o of
+        Just anns -> ContentAnnotated <$> parseJSON anns <*> pure inner
+        Nothing   -> pure inner
     where
       parseInner o = do
         contentType <- o .: "type" :: Parser Text
@@ -147,7 +149,7 @@ instance FromJSON Content where
             return $ ContentAudio $ ContentAudioData audioData mimeType
           "resource" -> ContentEmbeddedResource <$> o .: "resource"
           "resource_link" -> ContentResourceLink <$> parseJSON (Object o)
-          _ -> pure (ContentUnknown (KM.delete "annotations" o))
+          _ -> pure (ContentUnknown o)
 
 -- | Optional hints on content blocks: who the content is for, how important
 -- it is, and when it last changed (2025-03-26+).

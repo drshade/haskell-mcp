@@ -31,3 +31,11 @@ The repository secret `HACKAGE_AUTH_TOKEN` must belong to a Hackage user
 allowed to publish each package. Confirm upload rights for new package names
 before the first release. To preview a candidate use `cabal upload` without
 `--publish` on a tarball from `cabal sdist "$pkg"`.
+
+## Regenerating CI
+
+After regenerating Haskell-CI, retain the workspace changes that the trigger
+patch in cabal.haskell-ci does not cover. Build all three unpacked sdists,
+apply strict flags only to local packages, run cabal check in each package
+and export MCP_SIMPLE_EXAMPLE from cabal list-bin before running the tests.
+Confirm the integration test prints the example server's startup message.

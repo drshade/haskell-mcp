@@ -52,3 +52,4 @@ be dropped. On POSIX the process runs in its own group. After the EOF grace
 period the client sends SIGTERM, allows another half second, then sends SIGKILL
 if needed and waits for its child. Processes that detach into other groups
 are outside this lifecycle. On Windows cleanup targets only the direct child.
+The Windows cleanup path has not been tested.

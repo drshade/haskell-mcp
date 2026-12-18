@@ -41,4 +41,4 @@ test-suite session
   ghc-options: -threaded -Wall
   build-depends: base, mcp-client, mcp-protocol, aeson, async, bytestring, text
   if !os(windows)
-    build-depends: unix
+    build-depends: directory, unix

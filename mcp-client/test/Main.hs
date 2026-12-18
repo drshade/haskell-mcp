@@ -4,9 +4,12 @@ module Main where
 
 import Control.Concurrent (threadDelay)
 #ifndef mingw32_HOST_OS
+import Control.Exception (bracket)
 import qualified Data.Text as T
+import System.Directory (getTemporaryDirectory, removeFile)
+import System.Exit (ExitCode(..))
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Process (getProcessID)
+import System.Posix.Process (exitImmediately, forkProcess, getProcessID)
 import System.Posix.Signals
 #endif
 import Control.Concurrent.Async (concurrently)
@@ -49,6 +52,16 @@ child mode = do
   case mode of
     "bad" -> pure ()
     "abort" -> void (BS.hGetContents stdin)
+#ifndef mingw32_HOST_OS
+    'w':':':marker -> do
+      void receive
+      void $ forkProcess $ do
+        let finish = writeFile marker "terminated" >> exitImmediately ExitSuccess
+        void (installHandler sigTERM (CatchOnce finish) Nothing)
+        send (makeNotification "ready" Nothing)
+        threadDelay 10000000
+      void (BS.hGetContents stdin)
+#endif
     "stubborn" -> threadDelay 10000000
     _ -> respond mode
 
@@ -132,6 +145,14 @@ tests = do
   pid <- run "stubborn" (pure . read . T.unpack . serverName . initRespServerInfo . serverInfo)
   Left err <- try (signalProcess nullSignal pid)
   check (isDoesNotExistError err)
+  -- A wrapper exits on EOF, leaving its child in the same process group.
+  tmp <- getTemporaryDirectory
+  bracket (openTempFile tmp "mcp-wrapper") (removeFile . fst) $ \(marker, handle) -> do
+    hClose handle
+    run ("w:" ++ marker) $ \c -> do
+      ready <- readNotification c
+      check (notificationMethod ready == "ready")
+    check . (== "terminated") =<< readFile marker
 #endif
   lookupEnv "MCP_SIMPLE_EXAMPLE" >>= mapM_ (\path -> withStdioClient path [] $ \c -> do
     tools <- listTools c

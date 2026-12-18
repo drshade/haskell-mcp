@@ -35,6 +35,6 @@ main = do
       blocks = [annotated "text" ["text" .= String "ok"], annotated "image" media,
                 annotated "audio" media, annotated "resource" ["resource" .= resource],
                 annotated "resource_link" ["uri" .= String "test://x", "name" .= String "x"],
-                annotated "extension" ["custom" .= True]]
+                object ["type" .= String "extension", "annotations" .= String "vendor", "custom" .= True]]
   Success contents <- pure (fromJSON (toJSON blocks) :: Result [Content])
   unless (toJSON contents == toJSON blocks) (fail "annotated content round trip")

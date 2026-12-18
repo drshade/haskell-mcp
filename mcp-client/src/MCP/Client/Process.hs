@@ -9,6 +9,7 @@ import System.IO (Handle, hClose)
 import System.IO.Error (catchIOError, isResourceVanishedError)
 import System.Process
 #ifndef mingw32_HOST_OS
+import Control.Exception (uninterruptibleMask_)
 import System.IO.Error (isDoesNotExistError)
 import System.Posix.Signals
 #endif
@@ -42,10 +43,12 @@ stopChild input ph = do
         done <- exited
         if done then not <$> signal nullSignal else pure False
   close `finally` do
-    done <- waitUntil 50 finished
-    unless done $ do
-      void (signal sigTERM)
-      terminated <- waitUntil 25 finished
-      unless terminated (void (signal sigKILL))
+    -- Only mask the bounded escalation. Never mask the final wait.
+    uninterruptibleMask_ $ do
+      done <- waitUntil 50 finished
+      unless done $ do
+        void (signal sigTERM)
+        terminated <- waitUntil 25 finished
+        unless terminated (void (signal sigKILL))
     void (waitForProcess ph)
 #endif
