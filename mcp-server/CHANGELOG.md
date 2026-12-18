@@ -1,6 +1,6 @@
 # Revision history for mcp-server
 
-## 0.4.0.0 - ???
+## 0.4.0.0 - 2026-12-18
 
 * List request constructors now take a cursor and list response constructors
   take a final next cursor. Pass `Nothing` for unpaginated messages.
