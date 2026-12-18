@@ -19,7 +19,7 @@ With GHC and Cabal installed, run these commands from the repository root.
 
 ```sh
 cabal build all
-MCP_SIMPLE_EXAMPLE="$(cabal list-bin exe:simple-example)" cabal test all
+MCP_SIMPLE_EXAMPLE="$(cabal list-bin -v0 exe:simple-example)" cabal test all
 ```
 
 The environment variable enables a round trip through the [key-value

@@ -37,5 +37,5 @@ before the first release. To preview a candidate use `cabal upload` without
 After regenerating Haskell-CI, retain the workspace changes that the trigger
 patch in cabal.haskell-ci does not cover. Build all three unpacked sdists,
 apply strict flags only to local packages, run cabal check in each package
-and export MCP_SIMPLE_EXAMPLE from cabal list-bin before running the tests.
+and export MCP_SIMPLE_EXAMPLE from cabal list-bin -v0 before running the tests.
 Confirm the integration test prints the example server's startup message.

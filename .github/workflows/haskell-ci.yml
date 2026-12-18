@@ -215,7 +215,9 @@ jobs:
           $CABAL v2-build $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --write-ghc-environment-files=always
       - name: tests
         run: |
-          export MCP_SIMPLE_EXAMPLE="$($CABAL list-bin $ARG_COMPILER exe:simple-example)"
+          MCP_SIMPLE_EXAMPLE="$($CABAL list-bin -v0 $ARG_COMPILER $ARG_TESTS $ARG_BENCH exe:simple-example)"
+          export MCP_SIMPLE_EXAMPLE
+          echo "Testing with $MCP_SIMPLE_EXAMPLE"
           test -x "$MCP_SIMPLE_EXAMPLE"
           $CABAL v2-test $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --test-show-details=direct
       - name: cabal check
