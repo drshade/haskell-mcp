@@ -40,6 +40,7 @@ import MCP.Server
 import MCP.Server.Derive
 import MCP.Server.Handlers (handleMcpMessage)
 import MCP.Server.JsonRpc
+import qualified MCP.Server.Protocol as Wire
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import Test.Hspec
@@ -243,7 +244,14 @@ runCase gc raw = do
         else noNotificationSupport
   maybeResponse <- handleMcpMessage goldenServerInfo defaultCacheHints testStateCodec support (\_ -> pure ()) handlers anonymousContext message
   case maybeResponse of
-    Just responseMsg -> pure $ encodeJsonRpcMessage responseMsg
+    Just responseMsg -> do
+      let encoded = encodeJsonRpcMessage responseMsg
+      case (message, parseJsonRpcMessage encoded) of
+        (_, Left err) -> fail err
+        (JsonRpcMessageRequest r, Right (JsonRpcMessageResponse reply)) ->
+          forM_ (responseResult reply) (checkClientDecode (requestMethod r))
+        _ -> pure ()
+      pure encoded
     Nothing          -> fail "expected a response"
 
 goldenCase :: GoldenCase -> Spec
@@ -267,3 +275,23 @@ spec :: Spec
 spec = describe "Golden wire-format fixtures" $ do
   cases <- runIO loadManifest
   forM_ cases goldenCase
+
+-- Decode the shared payloads from both fixture families. Modern-only
+-- input rounds and discovery are outside the initialize-based client.
+checkClientDecode :: Text -> Value -> IO ()
+checkClientDecode _ (Object o) | KM.lookup "resultType" o == Just (String "input_required") = pure ()
+checkClientDecode method v = case method of
+  "initialize" -> check (fromJSON v :: Data.Aeson.Result Wire.InitializeResponse)
+  "ping" -> check (fromJSON v :: Data.Aeson.Result Wire.PongResponse)
+  "tools/list" -> check (fromJSON v :: Data.Aeson.Result Wire.ToolsListResponse)
+  "tools/call" -> check (fromJSON v :: Data.Aeson.Result Wire.ToolsCallResponse)
+  "prompts/list" -> check (fromJSON v :: Data.Aeson.Result Wire.PromptsListResponse)
+  "prompts/get" -> check (fromJSON v :: Data.Aeson.Result Wire.PromptsGetResponse)
+  "resources/list" -> check (fromJSON v :: Data.Aeson.Result Wire.ResourcesListResponse)
+  "resources/templates/list" -> check (fromJSON v :: Data.Aeson.Result Wire.ResourcesTemplatesListResponse)
+  "resources/read" -> check (fromJSON v :: Data.Aeson.Result Wire.ResourcesReadResponse)
+  "completion/complete" -> check (fromJSON v :: Data.Aeson.Result Wire.CompleteResponse)
+  _ -> pure ()
+  where
+    check (Data.Aeson.Error reason) = fail reason
+    check (Data.Aeson.Success _) = pure ()

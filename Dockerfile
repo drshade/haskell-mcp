@@ -12,16 +12,10 @@ RUN cabal update
 
 # Copy and build
 WORKDIR /app
-COPY mcp-server.cabal /app
-COPY README.md /app
-COPY CHANGELOG.md /app
-COPY LICENSE /app
-
-RUN cabal build all --only-dependencies
-
-COPY src /app/src
-COPY examples /app/examples
-COPY test /app/test
+COPY cabal.project ./
+COPY mcp-protocol ./mcp-protocol
+COPY mcp-client ./mcp-client
+COPY mcp-server ./mcp-server
 
 RUN cabal build all
 

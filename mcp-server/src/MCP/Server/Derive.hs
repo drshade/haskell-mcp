@@ -1,4 +1,3 @@
-{-# LANGUAGE DeriveLift        #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell   #-}
 
@@ -57,7 +56,7 @@ import           Data.Text           (Text)
 import qualified Data.Text           as T
 import qualified Data.Text.Encoding  as TE
 import           Language.Haskell.TH
-import           Language.Haskell.TH.Syntax (Lift, lift)
+import           Language.Haskell.TH.Syntax (lift)
 import qualified Data.Char           as Char
 
 import           MCP.Server.Ask      (Form (..), HandlerMonad (..))
@@ -79,7 +78,7 @@ data DefinitionOptions = DefinitionOptions
   , optFieldDescriptions :: [(Text, Text)]
     -- ^ Field\/argument descriptions, scoped to this constructor — two
     -- constructors may describe a same-named field differently
-  } deriving (Show, Eq, Lift)
+  } deriving (Show, Eq)
 
 -- | Nothing customized; record-update what you need.
 defaultDefinitionOptions :: DefinitionOptions
@@ -506,7 +505,7 @@ mkPromptDef conOpts globalDescs con = do
       , promptDefinitionDescription = $(lift description)
       , promptDefinitionArguments = $(return $ ListE args)
       , promptDefinitionTitle = $(lift (optTitle opts))
-      , promptDefinitionIcons = $(lift (optIcons opts))
+      , promptDefinitionIcons = $(liftIcons (optIcons opts))
       } |]
 
 mkArgDef :: [(String, String)] -> (Name, Bang, Type) -> Q Exp
@@ -653,7 +652,7 @@ mkTemplateDef conOpts (RecC name fields) = do
       , resourceTemplateDescription = Just $(lift description)
       , resourceTemplateMimeType = Just "text/plain"
       , resourceTemplateTitle = $(lift (optTitle opts))
-      , resourceTemplateIcons = $(lift (optIcons opts))
+      , resourceTemplateIcons = $(liftIcons (optIcons opts))
       } |]
 mkTemplateDef _ _ = fail "Resource templates require record constructors"
 
@@ -669,7 +668,7 @@ mkResourceDef conOpts (NormalC name []) = do
       , resourceDefinitionDescription = Just $(lift description)
       , resourceDefinitionMimeType = Just "text/plain"
       , resourceDefinitionTitle = $(lift (optTitle opts))
-      , resourceDefinitionIcons = $(lift (optIcons opts))
+      , resourceDefinitionIcons = $(liftIcons (optIcons opts))
       } |]
 mkResourceDef _ _ = fail "Unsupported constructor type for resources"
 
@@ -828,8 +827,8 @@ mkToolDef conOpts globalDescs outputShape con = do
           Just shape -> [| Just (Schema Nothing $(return shape)) |]
           Nothing    -> [| Nothing |])
       , toolDefinitionTitle = $(lift (optTitle opts))
-      , toolDefinitionAnnotations = $(lift (optToolAnnotations opts))
-      , toolDefinitionIcons = $(lift (optIcons opts))
+      , toolDefinitionAnnotations = $(liftHints (optToolAnnotations opts))
+      , toolDefinitionIcons = $(liftIcons (optIcons opts))
       } |]
 
 -------------------------------------------------------------------------------
@@ -978,3 +977,14 @@ checkFormDefault typeName field kind value
 -- JSON as text, decoded as UTF-8 (the encoding is always valid UTF-8).
 jsonText :: Value -> Text
 jsonText = TE.decodeUtf8 . BSL.toStrict . encode
+
+-- Keep compile-time code generation out of the protocol package.
+liftIcons :: [Icon] -> Q Exp
+liftIcons = listE . map (\(Icon src mime sizes) ->
+  [| Icon $(lift src) $(lift mime) $(lift sizes) |])
+
+liftHints :: Maybe ToolAnnotations -> Q Exp
+liftHints Nothing = [| Nothing |]
+liftHints (Just (ToolAnnotations title ro destructive idem world)) =
+  [| Just (ToolAnnotations $(lift title) $(lift ro) $(lift destructive)
+          $(lift idem) $(lift world)) |]

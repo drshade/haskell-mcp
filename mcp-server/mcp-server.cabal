@@ -15,7 +15,7 @@ name: mcp-server
 -- PVP summary:     +-+------- breaking API changes
 --                  | | +----- non-breaking API additions
 --                  | | | +--- code changes with no API change
-version: 0.3.0.2
+version: 0.4.0.0
 -- A short (one-line) description of the package.
 synopsis: Library for building Model Context Protocol (MCP) servers
 -- A longer description of the package.
@@ -36,8 +36,8 @@ maintainer: drshade@gmail.com
 -- A copyright notice.
 copyright: 2025 Tom Wells
 -- URL for the project homepage or repository
-homepage: https://github.com/drshade/haskell-mcp-server
-bug-reports: https://github.com/drshade/haskell-mcp-server/issues
+homepage: https://github.com/drshade/haskell-mcp
+bug-reports: https://github.com/drshade/haskell-mcp/issues
 -- Package categories for Hackage browsing
 category: Network, Server, Service, MCP, JSON-RPC
 build-type: Simple
@@ -60,7 +60,8 @@ extra-source-files:
 -- Source repository information
 source-repository head
   type: git
-  location: https://github.com/drshade/haskell-mcp-server.git
+  location: https://github.com/drshade/haskell-mcp.git
+  subdir: mcp-server
 
 common warnings
   ghc-options: -Wall -Wunused-packages
@@ -93,6 +94,7 @@ library
   -- other-extensions:
   -- Other library packages from which modules are imported.
   build-depends:
+    mcp-protocol >=0.1 && <0.2,
     aeson >=2 && <3,
     async >=2.2 && <2.3,
     base >=4.18 && <4.23,
