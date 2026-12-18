@@ -109,6 +109,7 @@ import           Data.Maybe       (catMaybes, listToMaybe)
 import           Data.Text        (Text)
 import           GHC.Generics     (Generic)
 import           MCP.Protocol.Types
+
 -- | The full result of a tool call.
 --
 -- Tool /execution/ failures belong in the result with 'toolResultIsError'

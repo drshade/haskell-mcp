@@ -184,14 +184,10 @@ jobs:
           touch cabal.project
           touch cabal.project.local
           echo "packages: unpacked/*/*.cabal" >> cabal.project
-          echo "package *" >> cabal.project
-          echo "    ghc-options: -Werror=missing-methods -Werror=missing-fields" >> cabal.project
-          echo "package *" >> cabal.project
-          echo "    ghc-options: -Werror=unused-packages" >> cabal.project
-          echo "package *" >> cabal.project
-          echo "    ghc-options: -Werror=incomplete-patterns -Werror=incomplete-uni-patterns" >> cabal.project
-          cat >> cabal.project <<EOF
-          EOF
+          for pkg in mcp-client mcp-protocol mcp-server; do
+            echo "package $pkg" >> cabal.project
+            echo "  ghc-options: -Werror=unused-packages -Werror=missing-methods -Werror=missing-fields -Werror=incomplete-patterns -Werror=incomplete-uni-patterns" >> cabal.project
+          done
           $HCPKG list --simple-output --names-only | perl -ne 'for (split /\s+/) { print "constraints: any.$_ installed\n" unless /^(mcp-server|mcp-protocol|mcp-client)$/; }' >> cabal.project.local
           cat cabal.project
           cat cabal.project.local
@@ -222,7 +218,7 @@ jobs:
           $CABAL v2-test $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --test-show-details=direct
       - name: cabal check
         run: |
-          for pkg in unpacked/mcp-*; do (cd "$pkg" && "$CABAL" -vnormal check); done
+          for pkg in unpacked/mcp-*; do (cd "$pkg" && $CABAL -vnormal check); done
       - name: haddock
         run: |
           $CABAL v2-haddock --disable-documentation --haddock-all $ARG_COMPILER --with-haddock $HADDOCK $ARG_TESTS $ARG_BENCH all
