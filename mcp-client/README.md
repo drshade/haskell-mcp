@@ -45,3 +45,10 @@ Keep calls inside the callback. Closing the connection wakes pending calls.
 The stdio bracket closes stdin and gives the child one second to exit before
 process cleanup. A custom transport owns its own resources and should provide
 interruptible reads and writes.
+
+Use `callToolWithTimeout` to change the deadline for one call in microseconds.
+Messages still queued at shutdown, including cancellation notifications, may
+be dropped. On POSIX the process runs in its own group. After the EOF grace
+period the client sends SIGTERM, allows another half second, then sends SIGKILL
+if needed and waits for its child. Processes that detach into other groups
+are outside this lifecycle. On Windows cleanup targets only the direct child.

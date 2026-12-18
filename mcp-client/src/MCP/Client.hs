@@ -4,14 +4,15 @@ module MCP.Client
   ( Client, ClientError(..), ClientOptions(..), defaultOptions
   , withStdioClient, withStdioClientOptions, Transport(..), withClient
   , serverInfo, readNotification, JsonRpcNotification(..), JsonRpcError(..)
-  , ping, listTools, callTool, listResources, listResourceTemplates, readResource
+  , ping, listTools, callTool, callToolWithTimeout, listResources, listResourceTemplates, readResource
   , listPrompts, getPrompt, complete
   , module MCP.Protocol.Types, InitializeResponse(..), ToolsCallResponse(..)
   , PromptsGetResponse(..), CompleteRequest(..)
   ) where
 
 import Control.Exception (finally, throwIO)
-import Control.Monad (unless, void)
+import MCP.Client.Process (stopChild)
+import Control.Monad (unless)
 import Data.Aeson hiding (defaultOptions)
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Char8 as BS
@@ -24,9 +25,7 @@ import MCP.Protocol.JsonRpc (JsonRpcNotification(..), JsonRpcError(..))
 import MCP.Protocol.Messages
 import MCP.Protocol.Types
 import System.IO
-import System.IO.Error (catchIOError, isResourceVanishedError)
 import System.Process
-import System.Timeout (timeout)
 
 data ClientOptions = ClientOptions
   { clientName :: Text
@@ -43,9 +42,9 @@ data Client = Client { session :: Session, serverInfo :: InitializeResponse }
 withClient :: ClientOptions -> Transport -> (Client -> IO a) -> IO a
 withClient opts transport use = withSession transport (requestTimeoutMicros opts) $ \s -> do
   let info = object ["name" .= clientName opts, "version" .= clientVersion opts]
-  hello <- request s "initialize" (InitializeRequest protocolVersion (object []) info)
+  hello <- request s "initialize" (InitializeRequest "2025-11-25" (object []) info)
   let version = initRespProtocolVersion hello
-  unless (version `elem` supportedVersions) (throwIO (UnsupportedVersion version))
+  unless (version `elem` ["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]) (throwIO (UnsupportedVersion version))
   notify s "notifications/initialized" InitializedNotification
   use (Client s hello)
 
@@ -65,15 +64,10 @@ withStdioClientOptions opts command args use =
               line <- BS.hGetLine hout
               Just <$> either (throwIO . InvalidMessage) pure (eitherDecodeStrict' line)
           send msg = BL.hPut hin (encode msg <> "\n")
-          -- Give the server time to exit on EOF, then let withCreateProcess
-          -- terminate and reap it if it failed to exit on its own.
-          stop = do
-            catchIOError (hClose hin) $ \e -> unless (isResourceVanishedError e) (ioError e)
-            void (timeout 1000000 (waitForProcess ph))
-      withClient opts (Transport receive send) use `finally` stop
+      withClient opts (Transport receive send) use `finally` stopChild hin ph
     _ -> throwIO (TransportError "Missing stdio pipes")
   where
-    child = (proc command args) { std_in = CreatePipe, std_out = CreatePipe, std_err = Inherit }
+    child = (proc command args) { std_in = CreatePipe, std_out = CreatePipe, std_err = Inherit, create_group = True }
 
 -- | Wait for a notification. Retains the latest 256, dropping older ones.
 readNotification :: Client -> IO JsonRpcNotification
@@ -106,6 +100,10 @@ callTool :: Client -> Text -> Value -> IO ToolsCallResponse
 callTool c name (Object args) =
   request (session c) "tools/call" (ToolsCallRequest name (Just (KM.toMapText args)))
 callTool _ _ _ = throwIO (InvalidMessage "Tool arguments must be an object")
+
+-- | Override the response timeout for this call alone, in microseconds.
+callToolWithTimeout :: Int -> Client -> Text -> Value -> IO ToolsCallResponse
+callToolWithTimeout micros c = callTool c { session = withTimeout micros (session c) }
 
 listResources :: Client -> IO [ResourceDefinition]
 listResources c = pages $ \cursor -> do

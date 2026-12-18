@@ -3,7 +3,7 @@
 -- JSON messages. Its owner is responsible for closing the connection.
 module MCP.Client.Session
   ( Transport(..), Session, ClientError(..), withSession, request, notify
-  , nextNotification
+  , nextNotification, withTimeout
   ) where
 
 import Control.Concurrent.Async (withAsync)
@@ -79,6 +79,9 @@ dispatch s value = case parseJsonRpcMessage value of
         Just waiter -> do
           putTMVar waiter reply
           writeTVar (pending s) (Map.delete i requests)
+    JsonRpcMessageResponse (JsonRpcResponse "2.0" RequestIdNull Nothing (Just err)) ->
+      throwSTM (RemoteError err)
+    JsonRpcMessageResponse (JsonRpcResponse "2.0" (RequestIdText _) _ _) -> pure ()
     JsonRpcMessageRequest (JsonRpcRequest "2.0" i method _) | i /= RequestIdNull ->
       writeTQueue (outbound s) $ toJSON $
         if method == "ping" then makeSuccessResponse i (object [])
@@ -99,6 +102,10 @@ notify :: ToJSON a => Session -> Text -> a -> IO ()
 notify s method params = atomically $ do
   ensureOpen s
   writeTQueue (outbound s) (toJSON (makeNotification method (Just (toJSON params))))
+
+-- Share the queues and request counter while changing just one deadline.
+withTimeout :: Int -> Session -> Session
+withTimeout micros s = s { timeoutMicros = micros }
 
 request :: (ToJSON a, FromJSON b) => Session -> Text -> a -> IO b
 request s method params = mask $ \restore -> do

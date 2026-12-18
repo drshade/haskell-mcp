@@ -1,6 +1,14 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 module Main where
 
+import Control.Concurrent (threadDelay)
+#ifndef mingw32_HOST_OS
+import qualified Data.Text as T
+import System.IO.Error (isDoesNotExistError)
+import System.Posix.Process (getProcessID)
+import System.Posix.Signals
+#endif
 import Control.Concurrent.Async (concurrently)
 import Control.Exception (throwIO, try)
 import Control.Monad (unless, void)
@@ -27,18 +35,38 @@ child :: String -> IO ()
 child mode = do
   hSetBuffering stdout LineBuffering
   JsonRpcMessageRequest initReq <- receive
+#ifndef mingw32_HOST_OS
+  name <- T.pack . show <$> getProcessID
+  if mode == "stubborn" then void (installHandler sigTERM Ignore Nothing) else pure ()
+#else
+  let name = "test" :: Text
+#endif
   check (requestMethod initReq == "initialize")
   let version = if mode == "bad" then "unknown" else "2025-11-25" :: Text
   send $ makeSuccessResponse (requestId initReq) $ object
     [ "protocolVersion" .= version, "capabilities" .= object ["tools" .= object []]
-    , "serverInfo" .= object ["name" .= ("test" :: Text), "version" .= ("1" :: Text)] ]
-  unless (mode == "bad") $ do
+    , "serverInfo" .= object ["name" .= name, "version" .= ("1" :: Text)] ]
+  case mode of
+    "bad" -> pure ()
+    "abort" -> void (BS.hGetContents stdin)
+    "stubborn" -> threadDelay 10000000
+    _ -> respond mode
+
+respond :: String -> IO ()
+respond mode = do
     JsonRpcMessageNotification initialized <- receive
     check (notificationMethod initialized == "notifications/initialized")
     JsonRpcMessageRequest a <- receive
     let ok = send . makeSuccessResponse (requestId a)
     case mode of
       "eof" -> void receive
+      "null-id" -> send (makeErrorResponse RequestIdNull (JsonRpcError (-32700) "bad JSON" Nothing))
+      "override" -> do
+        JsonRpcMessageNotification n <- receive
+        check (notificationMethod n == "notifications/cancelled")
+        JsonRpcMessageRequest b <- receive
+        threadDelay 100000
+        send (makeSuccessResponse (requestId b) (object []))
       "timeout" -> do
         JsonRpcMessageNotification n <- receive
         check (notificationMethod n == "notifications/cancelled")
@@ -56,6 +84,7 @@ child mode = do
         send (makeSuccessResponse (requestId b) (result b))
         ok (result a)
       "pages" -> do
+        send (makeSuccessResponse (RequestIdText "unknown") (object []))
         send (makeNotification "notifications/tools/list_changed" Nothing)
         send (JsonRpcRequest "2.0" (RequestIdText "s") "ping" Nothing)
         JsonRpcMessageResponse pong <- receive
@@ -94,7 +123,16 @@ tests = do
   Left (InputRequired _) <- try (run "unsupported" listTools)
   Left (InvalidMessage _) <- try (run "malformed" ping)
   Left (RemoteError _) <- try (run "remote" ping)
-  Left SessionClosed <- try (run "pages" (\_ -> throwIO SessionClosed))
+  Left SessionClosed <- try (run "abort" (\_ -> throwIO SessionClosed))
+  Left (RemoteError (JsonRpcError (-32700) "bad JSON" Nothing)) <- try (run "null-id" ping)
+  run "override" $ \c -> do
+    Left (RequestTimeout "tools/call") <- try (callToolWithTimeout 20000 c "slow" (object []))
+    ping c
+#ifndef mingw32_HOST_OS
+  pid <- run "stubborn" (pure . read . T.unpack . serverName . initRespServerInfo . serverInfo)
+  Left err <- try (signalProcess nullSignal pid)
+  check (isDoesNotExistError err)
+#endif
   lookupEnv "MCP_SIMPLE_EXAMPLE" >>= mapM_ (\path -> withStdioClient path [] $ \c -> do
     tools <- listTools c
     check (length tools == 2)

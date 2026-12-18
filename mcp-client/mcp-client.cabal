@@ -21,14 +21,17 @@ source-repository head
 
 library
   exposed-modules: MCP.Client
-  other-modules: MCP.Client.Session
+  other-modules: MCP.Client.Session MCP.Client.Process
   hs-source-dirs: src
   default-language: GHC2021
   ghc-options: -Wall -Wunused-packages
   build-depends:
     base >=4.18 && <4.23, aeson >=2 && <3,
     containers >=0.6 && <0.9, text >=1.2 && <3,
-    mcp-protocol >=0.1 && <0.2, async >=2.2 && <2.3, bytestring >=0.10 && <0.13, process >=1.6 && <1.7, stm >=2.5 && <2.6
+    mcp-protocol >=0.1 && <0.2, async >=2.2 && <2.3, bytestring >=0.10 && <0.13, process >=1.6.4 && <1.7, stm >=2.5 && <2.6
+
+  if !os(windows)
+    build-depends: unix >=2.7 && <2.9
 
 test-suite session
   type: exitcode-stdio-1.0
@@ -37,3 +40,5 @@ test-suite session
   default-language: GHC2021
   ghc-options: -threaded -Wall
   build-depends: base, mcp-client, mcp-protocol, aeson, async, bytestring, text
+  if !os(windows)
+    build-depends: unix

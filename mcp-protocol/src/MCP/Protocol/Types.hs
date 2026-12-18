@@ -90,6 +90,8 @@ data Content
     -- ^ A resource embedded into the result, carrying its full contents
   | ContentResourceLink ResourceDefinition
     -- ^ A reference to a resource the client can read separately
+  | ContentUnknown Object
+    -- ^ A future or vendor-specific block, preserved without interpretation.
   | ContentAnnotated Annotations Content
     -- ^ A content block carrying t'Annotations'; the annotations are merged
     -- into the inner block's JSON object. Do not nest.
@@ -118,6 +120,7 @@ instance ToJSON Content where
     case toJSON def of
       Object o -> Object (KM.insert "type" (String "resource_link") o)
       other    -> other
+  toJSON (ContentUnknown o) = Object o
   toJSON (ContentAnnotated anns inner) =
     case toJSON inner of
       Object o -> Object (KM.insert "annotations" (toJSON anns) o)
@@ -144,7 +147,7 @@ instance FromJSON Content where
             return $ ContentAudio $ ContentAudioData audioData mimeType
           "resource" -> ContentEmbeddedResource <$> o .: "resource"
           "resource_link" -> ContentResourceLink <$> parseJSON (Object o)
-          _ -> fail $ "Unknown content type: " ++ T.unpack contentType
+          _ -> pure (ContentUnknown (KM.delete "annotations" o))
 
 -- | Optional hints on content blocks: who the content is for, how important
 -- it is, and when it last changed (2025-03-26+).
@@ -202,21 +205,18 @@ data ResourceContent
   deriving (Show, Eq, Generic)
 
 instance ToJSON ResourceContent where
-  toJSON (ResourceText uri mimeType text) = object
-    [ "uri" .= show uri
-    , "mimeType" .= mimeType
-    , "text" .= text
-    ]
-  toJSON (ResourceBlob uri mimeType blob) = object
-    [ "uri" .= show uri
-    , "mimeType" .= mimeType
-    , "blob" .= blob
-    ]
+  toJSON (ResourceText uri mime text) = resourceValue uri mime ("text" .= text)
+  toJSON (ResourceBlob uri mime blob) = resourceValue uri mime ("blob" .= blob)
+
+-- An empty MIME type represents an omitted optional field.
+resourceValue :: URI -> Text -> Pair -> Value
+resourceValue uri mime payload = object $
+  ["uri" .= show uri, payload] ++ ["mimeType" .= mime | not (T.null mime)]
 
 instance FromJSON ResourceContent where
   parseJSON = withObject "ResourceContent" $ \o -> do
     uriText <- o .: "uri"
-    mimeType <- o .: "mimeType"
+    mimeType <- o .:? "mimeType" .!= ""
     case parseURI uriText of
       Nothing -> fail "Invalid URI"
       Just uri -> do

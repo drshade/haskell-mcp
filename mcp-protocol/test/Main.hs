@@ -24,3 +24,17 @@ main = do
   roundTrip (CompleteRequest (CompletionRefPrompt "a") "b" "v" mempty)
   roundTrip (makeSuccessResponse (RequestIdNumber 4) Null)
   roundTrip (makeErrorResponse (RequestIdText "request") (JsonRpcError (-1) "error" Nothing))
+  let unnamed = object ["name" .= String "minimal", "inputSchema" .= raw, "extra" .= True]
+  Success minimal <- pure (fromJSON unnamed)
+  unless (toolDefinitionDescription minimal == "") (fail "optional description")
+  let resource = object ["uri" .= String "test://record", "text" .= String "ok"]
+  Success body <- pure (fromJSON resource :: Result ResourceContent)
+  unless (toJSON body == resource) (fail "optional mimeType")
+  let annotated kind fields = object (["type" .= String kind, "annotations" .= object []] ++ fields)
+      media = ["data" .= String "YQ==", "mimeType" .= String "application/octet-stream"]
+      blocks = [annotated "text" ["text" .= String "ok"], annotated "image" media,
+                annotated "audio" media, annotated "resource" ["resource" .= resource],
+                annotated "resource_link" ["uri" .= String "test://x", "name" .= String "x"],
+                annotated "extension" ["custom" .= True]]
+  Success contents <- pure (fromJSON (toJSON blocks) :: Result [Content])
+  unless (toJSON contents == toJSON blocks) (fail "annotated content round trip")
