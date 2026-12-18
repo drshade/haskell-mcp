@@ -3,7 +3,7 @@
 
 -- | Request and response payloads for each MCP method, and the protocol
 -- revisions this library supports.
-module MCP.Server.Protocol
+module MCP.Protocol.Messages
   ( -- * MCP Protocol Messages
     InitializeRequest(..)
   , InitializeResponse(..)
@@ -24,6 +24,7 @@ module MCP.Server.Protocol
   , ResourcesListResponse(..)
   , ResourcesReadRequest(..)
   , ResourcesReadResponse(..)
+  , ResourcesTemplatesListRequest(..)
   , ResourcesTemplatesListResponse(..)
 
     -- * Completion Protocol
@@ -52,7 +53,7 @@ import           Data.Map         (Map)
 import           Data.Text        (Text)
 import qualified Data.Text        as T
 import           GHC.Generics     (Generic)
-import           MCP.Server.Types
+import           MCP.Protocol.Types
 
 -- | The newest /legacy/ (initialize-handshake) revision the server
 -- advertises by default. Used as the fallback when an initializing client
@@ -146,20 +147,28 @@ instance ToJSON PongResponse where
 
 -- | Prompts list request
 data PromptsListRequest = PromptsListRequest
-  deriving (Show, Eq, Generic)
+  { promptsListCursor :: Maybe Text
+  } deriving (Show, Eq, Generic)
 
 instance FromJSON PromptsListRequest where
-  parseJSON _ = return PromptsListRequest
+  parseJSON = withObject "PromptsListRequest" $ \o -> PromptsListRequest <$> o .:? "cursor"
 
--- | Prompts list response
+instance ToJSON PromptsListRequest where
+  toJSON (PromptsListRequest c) = object (maybe [] (\v -> ["cursor" .= v]) c)
+
 data PromptsListResponse = PromptsListResponse
   { promptsListPrompts :: [PromptDefinition]
+  , promptsListNextCursor :: Maybe Text
   } deriving (Show, Eq, Generic)
 
 instance ToJSON PromptsListResponse where
-  toJSON resp = object
+  toJSON resp = object $
     [ "prompts" .= promptsListPrompts resp
-    ]
+    ] ++ maybe [] (\c -> ["nextCursor" .= c]) (promptsListNextCursor resp)
+
+instance FromJSON PromptsListResponse where
+  parseJSON = withObject "PromptsListResponse" $ \o -> PromptsListResponse
+    <$> o .: "prompts" <*> o .:? "nextCursor"
 
 -- | Prompts get request
 data PromptsGetRequest = PromptsGetRequest
@@ -187,20 +196,28 @@ instance ToJSON PromptsGetResponse where
 
 -- | Resources list request
 data ResourcesListRequest = ResourcesListRequest
-  deriving (Show, Eq, Generic)
+  { resourcesListCursor :: Maybe Text
+  } deriving (Show, Eq, Generic)
 
 instance FromJSON ResourcesListRequest where
-  parseJSON _ = return ResourcesListRequest
+  parseJSON = withObject "ResourcesListRequest" $ \o -> ResourcesListRequest <$> o .:? "cursor"
 
--- | Resources list response
+instance ToJSON ResourcesListRequest where
+  toJSON (ResourcesListRequest c) = object (maybe [] (\v -> ["cursor" .= v]) c)
+
 data ResourcesListResponse = ResourcesListResponse
   { resourcesListResources :: [ResourceDefinition]
+  , resourcesListNextCursor :: Maybe Text
   } deriving (Show, Eq, Generic)
 
 instance ToJSON ResourcesListResponse where
-  toJSON resp = object
+  toJSON resp = object $
     [ "resources" .= resourcesListResources resp
-    ]
+    ] ++ maybe [] (\c -> ["nextCursor" .= c]) (resourcesListNextCursor resp)
+
+instance FromJSON ResourcesListResponse where
+  parseJSON = withObject "ResourcesListResponse" $ \o -> ResourcesListResponse
+    <$> o .: "resources" <*> o .:? "nextCursor"
 
 -- | Resources read request
 data ResourcesReadRequest = ResourcesReadRequest
@@ -224,15 +241,29 @@ instance ToJSON ResourcesReadResponse where
     [ "contents" .= resourcesReadContents resp
     ]
 
--- | Resource templates list response
+data ResourcesTemplatesListRequest = ResourcesTemplatesListRequest
+  { resourcesTemplatesListCursor :: Maybe Text
+  } deriving (Show, Eq, Generic)
+
+instance FromJSON ResourcesTemplatesListRequest where
+  parseJSON = withObject "ResourcesTemplatesListRequest" $ \o -> ResourcesTemplatesListRequest <$> o .:? "cursor"
+
+instance ToJSON ResourcesTemplatesListRequest where
+  toJSON (ResourcesTemplatesListRequest c) = object (maybe [] (\v -> ["cursor" .= v]) c)
+
 data ResourcesTemplatesListResponse = ResourcesTemplatesListResponse
   { resourcesTemplatesList :: [ResourceTemplateDefinition]
+  , resourcesTemplatesListNextCursor :: Maybe Text
   } deriving (Show, Eq, Generic)
 
 instance ToJSON ResourcesTemplatesListResponse where
-  toJSON resp = object
+  toJSON resp = object $
     [ "resourceTemplates" .= resourcesTemplatesList resp
-    ]
+    ] ++ maybe [] (\c -> ["nextCursor" .= c]) (resourcesTemplatesListNextCursor resp)
+
+instance FromJSON ResourcesTemplatesListResponse where
+  parseJSON = withObject "ResourcesTemplatesListResponse" $ \o -> ResourcesTemplatesListResponse
+    <$> o .: "resourceTemplates" <*> o .:? "nextCursor"
 
 -- | Completion request (completion/complete)
 data CompleteRequest = CompleteRequest
@@ -278,20 +309,28 @@ instance ToJSON CompleteResponse where
 
 -- | Tools list request
 data ToolsListRequest = ToolsListRequest
-  deriving (Show, Eq, Generic)
+  { toolsListCursor :: Maybe Text
+  } deriving (Show, Eq, Generic)
 
 instance FromJSON ToolsListRequest where
-  parseJSON _ = return ToolsListRequest
+  parseJSON = withObject "ToolsListRequest" $ \o -> ToolsListRequest <$> o .:? "cursor"
 
--- | Tools list response
+instance ToJSON ToolsListRequest where
+  toJSON (ToolsListRequest c) = object (maybe [] (\v -> ["cursor" .= v]) c)
+
 data ToolsListResponse = ToolsListResponse
   { toolsListTools :: [ToolDefinition]
+  , toolsListNextCursor :: Maybe Text
   } deriving (Show, Eq, Generic)
 
 instance ToJSON ToolsListResponse where
-  toJSON resp = object
+  toJSON resp = object $
     [ "tools" .= toolsListTools resp
-    ]
+    ] ++ maybe [] (\c -> ["nextCursor" .= c]) (toolsListNextCursor resp)
+
+instance FromJSON ToolsListResponse where
+  parseJSON = withObject "ToolsListResponse" $ \o -> ToolsListResponse
+    <$> o .: "tools" <*> o .:? "nextCursor"
 
 -- | Tools call request
 data ToolsCallRequest = ToolsCallRequest
@@ -325,3 +364,65 @@ data ListChangedNotification = ListChangedNotification
 
 instance ToJSON ListChangedNotification where
   toJSON ListChangedNotification = object []
+
+instance ToJSON InitializeRequest where
+  toJSON (InitializeRequest v caps info) = object
+    ["protocolVersion" .= v, "capabilities" .= caps, "clientInfo" .= info]
+
+instance FromJSON InitializeResponse where
+  parseJSON = withObject "InitializeResponse" $ \o -> do
+    info <- o .: "serverInfo"
+    instructions <- o .:? "instructions"
+    server <- withObject "serverInfo" (\i -> McpServerInfo
+      <$> i .: "name" <*> i .: "version"
+      <*> maybe (i .:? "instructions" .!= "") pure instructions) info
+    InitializeResponse <$> o .: "protocolVersion" <*> o .: "capabilities" <*> pure server
+
+instance ToJSON InitializedNotification where
+  toJSON _ = object []
+
+instance ToJSON PingRequest where
+  toJSON _ = object []
+
+instance FromJSON PongResponse where
+  parseJSON = withObject "PongResponse" $ \_ -> pure PongResponse
+
+instance FromJSON ListChangedNotification where
+  parseJSON = withObject "ListChangedNotification" $ \_ -> pure ListChangedNotification
+
+instance ToJSON ToolsCallRequest where
+  toJSON (ToolsCallRequest name args) = object $
+    ["name" .= name] ++ maybe [] (\a -> ["arguments" .= a]) args
+
+instance FromJSON ToolsCallResponse where
+  parseJSON = withObject "ToolsCallResponse" $ \o -> ToolsCallResponse
+    <$> o .: "content" <*> o .:? "isError" <*> o .:? "structuredContent" <*> o .:? "_meta"
+
+instance ToJSON PromptsGetRequest where
+  toJSON (PromptsGetRequest name args) = object $
+    ["name" .= name] ++ maybe [] (\a -> ["arguments" .= a]) args
+
+instance FromJSON PromptsGetResponse where
+  parseJSON = withObject "PromptsGetResponse" $ \o -> PromptsGetResponse
+    <$> o .:? "description" <*> o .: "messages" <*> o .:? "_meta"
+
+instance ToJSON ResourcesReadRequest where
+  toJSON (ResourcesReadRequest uri) = object ["uri" .= show uri]
+
+instance FromJSON ResourcesReadResponse where
+  parseJSON = withObject "ResourcesReadResponse" $ \o -> ResourcesReadResponse <$> o .: "contents"
+
+instance ToJSON CompleteRequest where
+  toJSON (CompleteRequest ref name value args) = object
+    [ "ref" .= case ref of
+        CompletionRefPrompt n -> object ["type" .= ("ref/prompt" :: Text), "name" .= n]
+        CompletionRefResource u -> object ["type" .= ("ref/resource" :: Text), "uri" .= u]
+    , "argument" .= object ["name" .= name, "value" .= value]
+    , "context" .= object ["arguments" .= args]
+    ]
+
+instance FromJSON CompleteResponse where
+  parseJSON = withObject "CompleteResponse" $ \o -> do
+    completion <- o .: "completion"
+    CompleteResponse <$> withObject "completion" (\c -> CompletionResult
+      <$> c .: "values" <*> c .:? "total" <*> c .:? "hasMore") completion

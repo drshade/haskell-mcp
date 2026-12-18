@@ -1,5 +1,21 @@
 # Revision history for mcp-server
 
+## 0.4.0.0 - ???
+
+* List request constructors now take a cursor and list response constructors
+  take a final next cursor. Pass `Nothing` for unpaginated messages.
+* Shared types and bidirectional codecs now live in mcp-protocol. Existing
+  MCP.Server import paths re-export the moved names. The examples and
+  server package now live under mcp-server/ in the repository.
+* Removed the `Lift` instances on `Icon`, `ToolAnnotations` and
+  `DefinitionOptions`. Standard derivation helpers still accept these options.
+  Custom splices should emit constructors explicitly.
+* Match the new `ContentUnknown` constructor when handling content
+  exhaustively. An empty resource MIME type now omits the field on encoding.
+* Release tags use the package prefix (for example `mcp-server-v0.4.0.0`).
+  Old unqualified v* tags no longer publish.
+* JSON-RPC decoding distinguishes an explicit null result from an absent result.
+
 ## 0.3.0.2 - 2026-11-19
 
 * Build against `http-types` older than 0.12.5 again: the HTTP transport

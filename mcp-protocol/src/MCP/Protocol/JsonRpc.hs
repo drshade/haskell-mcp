@@ -3,7 +3,7 @@
 
 -- | JSON-RPC 2.0 messages: requests, responses, errors and notifications,
 -- with parsing and encoding.
-module MCP.Server.JsonRpc
+module MCP.Protocol.JsonRpc
   ( -- * JSON-RPC Types
     JsonRpcRequest(..)
   , JsonRpcResponse(..)
@@ -108,7 +108,7 @@ instance FromJSON JsonRpcResponse where
   parseJSON = withObject "JsonRpcResponse" $ \o -> JsonRpcResponse
     <$> o .: "jsonrpc"
     <*> o .: "id"
-    <*> o .:? "result"
+    <*> pure (KM.lookup "result" o)
     <*> o .:? "error"
 
 -- | JSON-RPC notification

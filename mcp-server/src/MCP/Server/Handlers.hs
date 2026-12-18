@@ -404,6 +404,7 @@ handlePromptsList handlers ctx req =
       promptsList <- listHandler ctx
       let response = PromptsListResponse
             { promptsListPrompts = promptsList
+            , promptsListNextCursor = Nothing
             }
       return $ makeSuccessResponse (requestId req) (toJSON response)
 
@@ -451,7 +452,7 @@ handleResourcesList handlers ctx req =
     -- strict clients drop servers whose advertised capabilities error.
     Nothing | isJust (resourceTemplates handlers) ->
       return $ makeSuccessResponse (requestId req)
-        (toJSON (ResourcesListResponse { resourcesListResources = [] }))
+        (toJSON (ResourcesListResponse [] Nothing))
     Nothing -> return $ makeErrorResponse (requestId req) $ JsonRpcError
       { errorCode = -32601
       , errorMessage = "Resources not supported"
@@ -461,6 +462,7 @@ handleResourcesList handlers ctx req =
       resourcesList <- listHandler ctx
       let response = ResourcesListResponse
             { resourcesListResources = resourcesList
+            , resourcesListNextCursor = Nothing
             }
       return $ makeSuccessResponse (requestId req) (toJSON response)
 
@@ -507,6 +509,7 @@ handleResourcesTemplatesList handlers ctx req =
       templates <- listHandler ctx
       let response = ResourcesTemplatesListResponse
             { resourcesTemplatesList = templates
+            , resourcesTemplatesListNextCursor = Nothing
             }
       return $ makeSuccessResponse (requestId req) (toJSON response)
 
@@ -561,6 +564,7 @@ handleToolsList handlers ctx req =
       toolsList <- listHandler ctx
       let response = ToolsListResponse
             { toolsListTools = toolsList
+            , toolsListNextCursor = Nothing
             }
       return $ makeSuccessResponse (requestId req) (toJSON response)
 
