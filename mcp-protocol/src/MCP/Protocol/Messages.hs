@@ -114,15 +114,16 @@ data InitializeResponse = InitializeResponse
   } deriving (Show, Eq, Generic)
 
 instance ToJSON InitializeResponse where
-  toJSON resp = object
+  toJSON resp = object $
     [ "protocolVersion" .= initRespProtocolVersion resp
     , "capabilities" .= initRespCapabilities resp
     , "serverInfo" .= object
-        [ "name" .= serverName (initRespServerInfo resp)
-        , "version" .= serverVersion (initRespServerInfo resp)
-        , "instructions" .= serverInstructions (initRespServerInfo resp)
+        [ "name" .= serverName info
+        , "version" .= serverVersion info
         ]
-    ]
+    ] ++ [ "instructions" .= serverInstructions info | not (T.null (serverInstructions info)) ]
+    where
+      info = initRespServerInfo resp
 
 -- | Initialized notification (no parameters)
 data InitializedNotification = InitializedNotification
