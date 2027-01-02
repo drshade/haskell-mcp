@@ -85,7 +85,9 @@ transportRunStdio = transportRunStdioWithConfig defaultStdioConfig
 -- handlers used with the HTTP transport.
 transportRunStdioWithConfig :: StdioConfig -> McpServerInfo -> McpServerHandlers -> IO ()
 transportRunStdioWithConfig config serverInfo handlers = do
-  -- Ensure UTF-8 encoding for all handles
+  -- MCP messages are UTF-8, but the handles start out with the locale's
+  -- encoding, and clients may start servers under an ASCII locale.
+  hSetEncoding stdin utf8
   hSetEncoding stderr utf8
   hSetEncoding stdout utf8
 
