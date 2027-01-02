@@ -9,6 +9,9 @@
   before dispatch (HTTP 400, even when streaming was requested).
 * A modern HTTP version header now requires modern request metadata.
   Legacy `initialize` still negotiates its version in the body.
+* Report missing required client capabilities with JSON-RPC `-32021`
+  and `data.requiredCapabilities` on modern requests. Return HTTP 400
+  while headers are still pending. After SSE starts the error is in-band.
 
 ## 0.4.0.1 - 2027-01-02
 
