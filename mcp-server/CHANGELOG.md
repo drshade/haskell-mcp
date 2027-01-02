@@ -1,10 +1,12 @@
 # Revision history for mcp-server
 
-## 0.4.0.1 - ???
+## 0.4.0.1 - 2027-01-02
 
 * stdio: stdin is read as UTF-8 whatever the locale. Under an ASCII locale
   the first request holding a non-ASCII character stopped the server with
   `hGetLine: invalid argument`.
+* Require `mcp-protocol` 0.1.0.1 or later so clients receive server
+  instructions at the top level of the `initialize` result.
 
 ## 0.4.0.0 - 2026-12-18
 
