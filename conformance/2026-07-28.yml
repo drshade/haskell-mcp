@@ -1,6 +1,4 @@
 server:
-  # Version negotiation currently takes precedence over header mismatch.
-  - server-stateless:sep-2575-http-server-header-mismatch-400
   # Warnings also count against the baseline. Resource errors omit data.uri.
   - sep-2164-resource-not-found:sep-2164-data-uri
   # The probe submits unsolicited answers without the issued requestState.

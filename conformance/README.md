@@ -44,9 +44,8 @@ missing coverage before updating the baselines.
   session-level logging, resource subscriptions and server-initiated
   requests. The latter scenarios call diagnostic tools the fixture
   cannot implement on that transport.
-- **2026-07-28** covers stateless requests. The remaining failure concerns
-  header error precedence.
-  Warnings cover missing resource error details and a probe that supplies
+- **2026-07-28** covers stateless requests. The two remaining
+  warnings cover missing resource error details and a probe that supplies
   answers without obtaining a request state first. Our server ignores
   unsolicited answers. Preserve that behaviour when investigating the probe.
 
