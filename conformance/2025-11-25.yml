@@ -1,0 +1,13 @@
+server:
+  # Legacy logging levels and resource subscriptions are unsupported.
+  - logging-set-level:logging-set-level
+  - tools-call-with-logging:tools-call-with-logging
+  - resources-subscribe:resources-subscribe
+  - resources-unsubscribe:resources-unsubscribe
+  # These fixtures require server-initiated requests on the legacy transport.
+  - tools-call-sampling:tools-call-sampling
+  - tools-call-elicitation:tools-call-elicitation
+  - elicitation-sep1034-defaults:elicitation-sep1034-general
+  - elicitation-sep1330-enums:elicitation-sep1330-general
+  # The legacy streams probe warns when the optional session ID is absent.
+  - server-sse-multiple-streams:server-sse-multiple-streams-session

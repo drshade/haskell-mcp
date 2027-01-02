@@ -28,3 +28,6 @@ stores a value and reads it back. Without the variable each package can also
 be tested independently.
 
 See [the release procedure](RELEASING.md) for per-package tags and Hackage uploads.
+
+Run [upstream server conformance checks](conformance/README.md) with
+`./conformance/run.sh`. This separate test uses Node.js and npm.
