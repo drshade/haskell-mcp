@@ -31,9 +31,9 @@ import           System.IO              (hFlush, hIsEOF, hSetEncoding, stderr,
                                          stdin, stdout, utf8)
 
 import           MCP.Server.Handlers
+import           MCP.Server.Internal.RequestMeta (validateRequestMeta)
 import           MCP.Server.JsonRpc
 import           MCP.Server.Notifications
-import           MCP.Server.Protocol    (modernVersions)
 import           MCP.Server.RequestState (StateCodec, ephemeralStateCodec)
 import           MCP.Server.Types
 
@@ -191,13 +191,11 @@ transportRunStdioWithConfig config serverInfo handlers = do
 
     handleParsed message = case message of
       -- subscriptions/listen is transport-level: the stream outlives the
-      -- request. Only intercept when a source is configured and the
-      -- declared revision (if any) is one we implement — otherwise fall
-      -- through for the ordinary -32601 / -32022 answer.
+      -- request. Let ordinary dispatch report invalid metadata or versions.
       JsonRpcMessageRequest req
         | requestMethod req == "subscriptions/listen"
         , Just src <- stdioNotifications config
-        , maybe True (`elem` modernVersions) (metaProtocolVersion (requestParams req))
+        , Nothing <- validateRequestMeta False (requestMethod req) (requestParams req)
         -> openSubscription src req
 
       -- Every other request runs in its own task so a later

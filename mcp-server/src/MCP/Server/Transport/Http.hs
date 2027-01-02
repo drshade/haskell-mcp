@@ -20,6 +20,7 @@ module MCP.Server.Transport.Http
   , decodeSentinel
   ) where
 
+import           Control.Applicative      ((<|>))
 import           Control.Concurrent       (threadDelay)
 import           Control.Concurrent.Async (race)
 import           Control.Concurrent.MVar  (newMVar, withMVar)
@@ -50,6 +51,7 @@ import qualified Network.Wai.Handler.Warp as Warp
 import           System.IO                (hPutStrLn, stderr)
 
 import           MCP.Server.Handlers
+import           MCP.Server.Internal.RequestMeta (validateRequestMeta)
 import           MCP.Server.JsonRpc
 import           MCP.Server.Notifications
 import           MCP.Server.RequestState (StateCodec, ephemeralStateCodec)
@@ -256,20 +258,25 @@ bearerToken req = do
 -- | Handle MCP requests according to Streamable HTTP specification
 handleMcpRequest :: StateCodec -> HttpConfig -> McpServerInfo -> McpServerHandlers -> ClientContext -> Wai.Request -> (Wai.Response -> IO Wai.ResponseReceived) -> IO Wai.ResponseReceived
 handleMcpRequest codec config serverInfo handlers ctx req respond = do
-  -- Read the POST body up front: the request era and header validation both
-  -- depend on it. A body declaring a modern protocol revision in _meta gets
-  -- the 2026-07-28 header validation (header/body match, Mcp-Method,
-  -- Mcp-Name); a legacy body keeps the relaxed pre-2026 rules, where
-  -- `initialize` is exempt (it negotiates in the body), a missing
-  -- MCP-Protocol-Version header is accepted, and a present-but-unsupported
-  -- one is rejected with 400.
+  -- Reject malformed modern requests before committing an SSE 200, even
+  -- when the only version signal is the HTTP header. Notifications and
+  -- responses do not have the request metadata requirement.
   body <- if Wai.requestMethod req == "POST" then Wai.strictRequestBody req else pure ""
-  let peek = peekBody body
+  let decoded = decode body
+      peek = peekValue decoded
       modern = peekIsModern peek
+      modernHeader = lookup "MCP-Protocol-Version" (Wai.requestHeaders req)
+        `elem` map (Just . TE.encodeUtf8) modernVersions
+      metaError = do
+        Object o <- decoded
+        method <- peekMethod peek
+        if peekHasId peek
+          then validateRequestMeta modernHeader method (KM.lookup "params" o)
+          else Nothing
   case Wai.requestMethod req of
     -- POST requests for JSON-RPC messages
     "POST" ->
-      case validateRequestHeaders req peek of
+      case metaError <|> validateRequestHeaders req peek of
         Just err -> do
           logVerbose config $ "Request rejected: " ++ T.unpack (errorMessage err)
           respond $ Wai.responseLBS
@@ -353,7 +360,10 @@ peekIsModern peek =
 -- | Extract the t'BodyPeek' fields from a raw request body. A body that is
 -- not a JSON object yields a peek with every field empty.
 peekBody :: BSL.ByteString -> BodyPeek
-peekBody body = case decode body of
+peekBody = peekValue . decode
+
+peekValue :: Maybe Value -> BodyPeek
+peekValue value = case value of
   Just (Object o) -> BodyPeek
     { peekMethod = case KM.lookup "method" o of
         Just (String m) -> Just m

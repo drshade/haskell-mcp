@@ -87,6 +87,7 @@ library
     MCP.Server.Derive.Internal
     MCP.Server.Internal.InputRound
     MCP.Server.Internal.Json
+    MCP.Server.Internal.RequestMeta
 
   -- Modules included in this library but not exported.
   -- other-modules:

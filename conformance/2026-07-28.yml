@@ -1,11 +1,4 @@
 server:
-  # Missing modern metadata currently falls through to ordinary dispatch.
-  - server-stateless:sep-2575-request-meta-invalid-missing-meta
-  - server-stateless:sep-2575-request-meta-invalid-missing-protocol-version
-  - server-stateless:sep-2575-request-meta-invalid-missing-client-capabilities
-  # The runner keeps the worst of three HTTP status assertions under
-  # this ID. Fix them together or a regression in one can go unnoticed.
-  - server-stateless:sep-2575-http-server-meta-invalid-400
   # Version negotiation currently takes precedence over header mismatch.
   - server-stateless:sep-2575-http-server-header-mismatch-400
   # Unsupported input requests produce -32603 instead of -32021 and HTTP 400.

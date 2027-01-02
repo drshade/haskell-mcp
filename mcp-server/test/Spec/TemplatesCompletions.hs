@@ -15,7 +15,7 @@ import MCP.Server.Derive
 import MCP.Server.Handlers (handleMcpMessage)
 import MCP.Server.JsonRpc
 import Test.Hspec
-import TestHelpers (testStateCodec)
+import TestHelpers (modernMeta, testStateCodec)
 import TestTypes
 
 templResourceHandlers :: (ResourceListHandler, ResourceReadHandler)
@@ -122,7 +122,7 @@ spec = describe "Resource templates and completions" $ do
     it "returns templates and carries the modern cache envelope" $ do
       let handlers = noHandlers { resourceTemplates = Just templTemplates }
       o <- resultOf =<< runReq handlers "resources/templates/list" (Just (object
-        [ "_meta" .= object ["io.modelcontextprotocol/protocolVersion" .= ("2026-07-28" :: Text)] ]))
+        [ "_meta" .= modernMeta ]))
       KM.member "resourceTemplates" o `shouldBe` True
       KM.member "ttlMs" o `shouldBe` True
       KM.lookup "resultType" o `shouldBe` Just (String "complete")
@@ -170,7 +170,7 @@ spec = describe "Resource templates and completions" $ do
             { resourceTemplates = Just templTemplates
             , completions = Just testCompletions
             }
-      o <- resultOf =<< runReq handlers "server/discover" Nothing
+      o <- resultOf =<< runReq handlers "server/discover" (Just (object ["_meta" .= modernMeta]))
       case KM.lookup "capabilities" o of
         Just (Object caps) -> do
           KM.member "completions" caps `shouldBe` True

@@ -96,13 +96,27 @@ spec = describe "Dual-era protocol support" $ do
             Just (object ["name" .= ("Test Server" :: Text), "version" .= ("9.9.9" :: Text)])
         other -> expectationFailure $ "_meta not an object: " ++ show other
 
-    it "carries the modern result envelope even without _meta (probe)" $ do
-      o <- resultObject =<< run (request "server/discover" Nothing)
-      KM.lookup "resultType" o `shouldBe` Just (String "complete")
-      KM.member "ttlMs" o `shouldBe` True
-      KM.lookup "cacheScope" o `shouldBe` Just (String "private")
+    it "requires metadata even on the first discovery probe" $ do
+      e <- errorOf =<< run (request "server/discover" Nothing)
+      errorCode e `shouldBe` (-32602)
+
+    it "requires metadata before opening a subscription" $ do
+      e <- errorOf =<< run (request "subscriptions/listen" Nothing)
+      errorCode e `shouldBe` (-32602)
 
   describe "Modern requests" $ do
+    let version = "io.modelcontextprotocol/protocolVersion"
+        caps = "io.modelcontextprotocol/clientCapabilities"
+    mapM_ (\(label, fields) -> it label $ do
+      e <- errorOf =<< run (request "tools/list" (Just (object ["_meta" .= object fields])))
+      errorCode e `shouldBe` (-32602))
+      [ ("rejects capabilities without a version", [caps .= object []])
+      , ("rejects client info without a version", ["io.modelcontextprotocol/clientInfo" .= object []])
+      , ("rejects a non-string version", [version .= Null, caps .= object []])
+      , ("rejects a missing capabilities object", [version .= String "2026-07-28"])
+      , ("rejects non-object capabilities", [version .= String "2026-07-28", caps .= Bool True])
+      ]
+
     it "stamps resultType and cache fields on cacheable results" $ do
       o <- resultObject =<< run (request "tools/list" (Just (modernParams [])))
       KM.lookup "resultType" o `shouldBe` Just (String "complete")
