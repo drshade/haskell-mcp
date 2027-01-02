@@ -1,5 +1,3 @@
 server:
-  # Warnings also count against the baseline. Resource errors omit data.uri.
-  - sep-2164-resource-not-found:sep-2164-data-uri
   # The probe submits unsolicited answers without the issued requestState.
   - input-required-result-ignore-extra-params:sep-2322-ignore-unexpected-params

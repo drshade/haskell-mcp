@@ -15,6 +15,8 @@
 * Return HTTP 400 with `-32020` when the protocol version header and body
   disagree, even if the body requests an unsupported revision. Matching
   unsupported revisions still return `-32022` with the supported versions.
+* Include the requested URI in `error.data.uri` when a modern
+  `resources/read` handler returns `ResourceNotFound`.
 
 ## 0.4.0.1 - 2027-01-02
 

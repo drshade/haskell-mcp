@@ -587,7 +587,13 @@ runRound codec ctx0 req run render = do
         Left err -> pure $ makeErrorResponse rid JsonRpcError
           { errorCode = errorCodeFromMcpError err
           , errorMessage = errorMessageFromMcpError err
-          , errorData = Nothing
+          -- The handler supplies a diagnostic, not necessarily the URI.
+          -- Preserve the exact string from the validated read request.
+          , errorData = case (method, err, params) of
+              ("resources/read", ResourceNotFound _, Just (Object p))
+                | isJust (clientProtocolVersion ctx)
+                , Just (String uri) <- KM.lookup "uri" p -> Just (object ["uri" .= uri])
+              _ -> Nothing
           }
         Right (Complete a) -> pure (makeSuccessResponse rid (render a))
         Right (InputRequired requests state) -> do
