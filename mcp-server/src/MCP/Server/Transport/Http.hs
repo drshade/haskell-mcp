@@ -45,7 +45,7 @@ import           Network.HTTP.Types       (ResponseHeaders, Status, status200,
                                            status403, status404, status405)
 -- Header names come from the Header module: Network.HTTP.Types only
 -- re-exports all of them from http-types 0.12.5.
-import           Network.HTTP.Types.Header (hAuthorization, hOrigin)
+import           Network.HTTP.Types.Header (HeaderName, hAuthorization, hOrigin)
 import qualified Network.Wai              as Wai
 import qualified Network.Wai.Handler.Warp as Warp
 import           System.IO                (hPutStrLn, stderr)
@@ -265,8 +265,7 @@ handleMcpRequest codec config serverInfo handlers ctx req respond = do
   let decoded = decode body
       peek = peekValue decoded
       modern = peekIsModern peek
-      modernHeader = lookup "MCP-Protocol-Version" (Wai.requestHeaders req)
-        `elem` map (Just . TE.encodeUtf8) modernVersions
+      modernHeader = maybe False (`elem` modernVersions) (mcpHeader req "MCP-Protocol-Version")
       metaError = do
         Object o <- decoded
         method <- peekMethod peek
@@ -390,6 +389,13 @@ peekValue value = case value of
     }
   _ -> BodyPeek Nothing Nothing Nothing RequestIdNull False False
 
+-- RFC 9110 §5.5 excludes surrounding SP and HTAB from field values.
+-- Strip them before sentinel decoding so encoded whitespace survives.
+mcpHeader :: Wai.Request -> HeaderName -> Maybe Text
+mcpHeader req name =
+  T.dropAround (\c -> c == ' ' || c == '\t') . TE.decodeUtf8With lenientDecode
+    <$> lookup name (Wai.requestHeaders req)
+
 -- | Validate the request-metadata headers against the body. 'Nothing' means
 -- the request may proceed; @'Just' err@ is answered with 400 and the given
 -- JSON-RPC error.
@@ -443,8 +449,7 @@ validateHttpRequest req peek metaError = case peekMetaVersion peek of
           }
     | otherwise -> Nothing
   where
-    headerText name =
-      TE.decodeUtf8With lenientDecode <$> lookup name (Wai.requestHeaders req)
+    headerText = mcpHeader req
     needsName = peekMethod peek `elem` map Just ["tools/call", "resources/read", "prompts/get"]
     headerMismatch msg = JsonRpcError
       { errorCode = -32020

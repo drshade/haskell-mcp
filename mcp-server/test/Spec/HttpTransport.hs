@@ -201,6 +201,11 @@ spec = describe "HTTP transport (in-process WAI)" $ do
   it "uses the modern HTTP header to reject an absent _meta" $
     rejectsMissingMeta []
 
+  it "recognises a padded modern version header even without _meta" $ do
+    (status, _, body) <- post [("MCP-Protocol-Version", "2026-07-28 \t")] (toolCall "ok" [])
+    HTTP.statusCode status `shouldBe` 400
+    fmap fst (errorIn body) `shouldBe` Just (-32602)
+
   it "rejects a missing body version before committing to SSE" $
     rejectsMissingMeta ["progressToken" .= String "t", "io.modelcontextprotocol/clientCapabilities" .= object []]
 
