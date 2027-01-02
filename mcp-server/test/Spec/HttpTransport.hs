@@ -173,6 +173,31 @@ spec = describe "HTTP transport (in-process WAI)" $ do
     accepted ["method" .= String "notifications/initialized"]
     accepted ["id" .= (1 :: Int), "result" .= object []]
 
+  let discoverWith headerVersion = do
+        let headers = [("MCP-Protocol-Version", headerVersion), ("Mcp-Method", "server/discover")]
+            meta = object
+              [ "io.modelcontextprotocol/protocolVersion" .= String "2099-01-01"
+              , "io.modelcontextprotocol/clientCapabilities" .= object [] ]
+        (status, _, body) <- post headers $ object
+          [ "jsonrpc" .= String "2.0", "id" .= String "probe", "method" .= String "server/discover"
+          , "params" .= object ["_meta" .= meta] ]
+        HTTP.statusCode status `shouldBe` 400
+        (decodeStrict body >>= KM.lookup "id") `shouldBe` Just (String "probe")
+        pure body
+
+  it "checks the version header against the body before negotiating support" $ do
+    body <- discoverWith "2026-07-28"
+    fmap fst (errorIn body) `shouldBe` Just (-32020)
+
+  it "reports matching unsupported versions with negotiation data" $ do
+    body <- discoverWith "2099-01-01"
+    fmap fst (errorIn body) `shouldBe` Just (-32022)
+    Just (Object response) <- pure (decodeStrict body)
+    Just (Object err) <- pure (KM.lookup "error" response)
+    Just (Object details) <- pure (KM.lookup "data" err)
+    KM.lookup "requested" details `shouldBe` Just (String "2099-01-01")
+    KM.member "supported" details `shouldBe` True
+
   it "uses the modern HTTP header to reject an absent _meta" $
     rejectsMissingMeta []
 

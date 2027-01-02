@@ -20,7 +20,6 @@ module MCP.Server.Transport.Http
   , decodeSentinel
   ) where
 
-import           Control.Applicative      ((<|>))
 import           Control.Concurrent       (threadDelay)
 import           Control.Concurrent.Async (waitSTM, withAsync)
 import           Control.Concurrent.STM   (atomically, check, orElse,
@@ -277,7 +276,7 @@ handleMcpRequest codec config serverInfo handlers ctx req respond = do
   case Wai.requestMethod req of
     -- POST requests for JSON-RPC messages
     "POST" ->
-      case metaError <|> validateRequestHeaders req peek of
+      case validateHttpRequest req peek metaError of
         Just err -> do
           logVerbose config $ "Request rejected: " ++ T.unpack (errorMessage err)
           respond $ Wai.responseLBS
@@ -399,20 +398,29 @@ peekValue value = case value of
 -- 2026-07-28 rules: the MCP-Protocol-Version header must match the body's
 -- declared revision, Mcp-Method must match the body method, and Mcp-Name
 -- must match @params.name@/@params.uri@ for the three named methods
--- (@HeaderMismatch@, -32020); an undeclared revision yields
+-- (@HeaderMismatch@, -32020). Matching but unsupported revisions yield
 -- @UnsupportedProtocolVersionError@ (-32022).
 --
 -- Legacy requests keep the relaxed pre-2026 rules: only a
 -- present-but-unsupported MCP-Protocol-Version header is rejected, and
 -- @initialize@ is exempt entirely.
 validateRequestHeaders :: Wai.Request -> BodyPeek -> Maybe JsonRpcError
-validateRequestHeaders req peek = case peekMetaVersion peek of
+validateRequestHeaders req peek = validateHttpRequest req peek Nothing
+
+-- A conflicting pair of versions is a transport error even when the
+-- shared metadata validator would reject the requested revision. If a
+-- field is absent, keep the metadata errors ahead of missing headers.
+validateHttpRequest :: Wai.Request -> BodyPeek -> Maybe JsonRpcError -> Maybe JsonRpcError
+validateHttpRequest req peek metaError = case peekMetaVersion peek of
+  Just v
+    | Just hv <- headerText "MCP-Protocol-Version", hv /= v ->
+        Just $ headerMismatch $ "MCP-Protocol-Version header value '" <> hv
+          <> "' and body value '" <> v <> "' do not match"
+  _ | isJust metaError -> metaError
   Just v
     | v `notElem` modernVersions -> Just (unsupportedVersionError v)
-    | headerText "MCP-Protocol-Version" /= Just v ->
-        Just $ headerMismatch $ "MCP-Protocol-Version header "
-          <> maybe "is missing" (\h -> "value '" <> h <> "'") (headerText "MCP-Protocol-Version")
-          <> " and does not match body value '" <> v <> "'"
+    | Nothing <- headerText "MCP-Protocol-Version" ->
+        Just $ headerMismatch "MCP-Protocol-Version header is missing"
     | headerText "Mcp-Method" /= peekMethod peek ->
         Just $ headerMismatch $ "Mcp-Method header "
           <> maybe "is missing" (\h -> "value '" <> h <> "'") (headerText "Mcp-Method")
