@@ -710,9 +710,19 @@ deploy ctx _ _ = pure $ Right $
 
 `clientSupportsInput` says whether the client can answer: it must speak
 2026-07-28 and have declared the elicitation mode (or sampling, or roots)
-in question. Asking a client that cannot answer is reported as an internal
-error, so check first and fall back. A low-level handler can also run an
-`Ask` computation with `runAsk`, which is what the derived handlers do.
+in question. For optional input, check first and fall back, or use `Ask`,
+which returns `Unavailable` when the capability is absent.
+
+When a handler returns `InputRequired` for an undeclared capability, a
+modern client receives JSON-RPC error `-32021`. Its
+`data.requiredCapabilities` object lists the missing capabilities and
+elicitation modes. Legacy requests and unknown input methods still get
+an internal error.
+
+HTTP returns 400 for a missing capability discovered before the first
+stream event. Check requirements before emitting progress or logs.
+Once an SSE notification or keep-alive has committed HTTP 200, the
+JSON-RPC error travels in the stream and the status cannot change.
 
 ## Change notifications
 

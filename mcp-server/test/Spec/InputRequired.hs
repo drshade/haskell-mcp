@@ -53,6 +53,15 @@ handlers = noHandlers
       ( \_ -> pure []
       , \ctx name args -> case name of
           "link" -> linkTool ctx name args
+          "batch" -> pure $ Right $ InputRequired (Map.fromList
+            [ ("form", ElicitForm "Confirm" confirmSchema)
+            , ("login", RawInputRequest "elicitation/create" (object ["mode" .= String "url"]))
+            , ("sample", RawInputRequest "sampling/createMessage" (object []))
+            , ("again", RawInputRequest "sampling/createMessage" (object []))
+            , ("roots", RawInputRequest "roots/list" (object []))
+            ]) Nothing
+          "invalid" -> pure $ Right $ InputRequired
+            (Map.singleton "bad" (RawInputRequest "tools/call" (object []))) Nothing
           _      -> confirmTool ctx name args
       )
   , resources = Just
@@ -346,13 +355,34 @@ spec = describe "Multi round-trip requests" $ do
       at ["result", "resultType"] v `shouldBe` Just (String "complete")
 
   describe "Clients that cannot answer" $ do
-    it "is a server error to ask a client without the capability" $ do
-      v <- run "tools/call" (callParams noCaps "prod" [])
-      fmap fst (errorOf v) `shouldBe` Just (-32603)
-      fmap snd (errorOf v) `shouldSatisfy` maybe False (T.isInfixOf "proceed")
+    let requires v caps = do
+          fmap fst (errorOf v) `shouldBe` Just (-32021)
+          at ["error", "data"] v `shouldBe` Just (object ["requiredCapabilities" .= caps])
+          at ["result"] v `shouldBe` Nothing
 
-    it "is a server error to ask for a mode the client lacks" $ do
-      v <- run "tools/call" (withCaps formCaps ["name" .= ("link" :: Text)])
+    it "reports missing form elicitation" $ do
+      v <- run "tools/call" (callParams noCaps "prod" [])
+      requires v formCaps
+
+    it "reports only the missing elicitation mode" $ do
+      v <- run "tools/call" (withCaps formCaps ["name" .= String "link"])
+      requires v urlCaps
+
+    it "merges missing modes and skips declared capabilities" $ do
+      let caps = object ["roots" .= object []]
+      v <- run "tools/call" (withCaps caps ["name" .= String "batch"])
+      requires v $ object
+        [ "elicitation" .= object ["form" .= object [], "url" .= object []]
+        , "sampling" .= object [] ]
+
+    it "reports roots when the other requests are supported" $ do
+      let caps = object ["elicitation" .= object ["form" .= object [], "url" .= object []]
+                        , "sampling" .= object []]
+      v <- run "tools/call" (withCaps caps ["name" .= String "batch"])
+      requires v (object ["roots" .= object []])
+
+    it "keeps unknown input methods as handler errors" $ do
+      v <- run "tools/call" (withCaps noCaps ["name" .= String "invalid"])
       fmap fst (errorOf v) `shouldBe` Just (-32603)
 
     it "is a server error to ask a legacy client" $ do

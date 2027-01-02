@@ -33,6 +33,13 @@ server = noHandlers
       , \ctx name _ -> case name of
           "boom" -> throwIO (ErrorCall "tool exploded")
           "ok"   -> pure $ Right $ Complete $ toToolResult ("fine" :: Text)
+          "late" -> do
+            reportProgress ctx 1 Nothing Nothing
+            reportProgress ctx 2 Nothing Nothing
+            pure $ Right $ InputRequired
+              (Map.singleton "q" (RawInputRequest "sampling/createMessage" (object []))) Nothing
+          "sample" -> pure $ Right $ InputRequired
+            (Map.singleton "q" (RawInputRequest "sampling/createMessage" (object []))) Nothing
           "ask"  -> pure $ Right $ case Map.lookup "q" (clientInputResponses ctx) of
             Nothing -> InputRequired
               (Map.singleton "q" (ElicitForm "Sure?" (schema (SchemaObject [] []))))
@@ -168,6 +175,46 @@ spec = describe "HTTP transport (in-process WAI)" $ do
 
   it "rejects missing capabilities before committing to SSE" $
     rejectsMissingMeta ["progressToken" .= String "t", "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"]
+
+  let sampling = object ["sampling" .= object []]
+      sample caps extra = post (modernHeaders "sample") $ toolCall "sample"
+        (["io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+         ,"io.modelcontextprotocol/clientCapabilities" .= caps] ++ extra)
+      missingSampling extra = do
+        (status, headers, body) <- sample (object []) extra
+        HTTP.statusCode status `shouldBe` 400
+        lookup "Content-Type" headers `shouldBe` Just "application/json"
+        fmap fst (errorIn body) `shouldBe` Just (-32021)
+        Just (Object response) <- pure (decodeStrict body)
+        KM.lookup "id" response `shouldBe` Just (Number 7)
+        Just (Object err) <- pure (KM.lookup "error" response)
+        KM.lookup "data" err `shouldBe` Just (object ["requiredCapabilities" .= sampling])
+
+  it "rejects a missing sampling capability with HTTP 400" $
+    missingSampling []
+
+  it "rejects missing sampling before committing a requested progress stream" $
+    missingSampling ["progressToken" .= String "p"]
+
+  it "delivers progress in order before an in-band error on a committed stream" $ do
+    (status, headers, body) <- post (modernHeaders "late") $ toolCall "late"
+      [ "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+      , "io.modelcontextprotocol/clientCapabilities" .= object []
+      , "progressToken" .= String "p" ]
+    HTTP.statusCode status `shouldBe` 200
+    lookup "Content-Type" headers `shouldBe` Just "text/event-stream"
+    let progress line = do
+          Object o <- decodeStrict (BS.drop 6 line)
+          Object params <- KM.lookup "params" o
+          KM.lookup "progress" params
+    map progress (filter ("data: " `BS.isPrefixOf`) (BS.split 10 body))
+      `shouldBe` [Just (Number 1), Just (Number 2), Nothing]
+    fmap fst (errorIn body) `shouldBe` Just (-32021)
+
+  it "requests input when sampling was declared" $ do
+    (status, _, body) <- sample sampling []
+    HTTP.statusCode status `shouldBe` 200
+    (resultIn body >>= KM.lookup "resultType") `shouldBe` Just (String "input_required")
 
   it "carries a multi round-trip request across two POSTs" $ do
     (status1, _, body1) <- post (modernHeaders "ask") (askCall [])

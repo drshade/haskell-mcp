@@ -93,9 +93,26 @@ beginRound codec method params ctx
       Right response -> Right (key, response)
       Left err -> Left $ invalidParams $ "Invalid inputResponses: " <> key <> ": " <> T.pack err
 
--- | The @input_required@ result for a handler's requests and state, or a
--- @-32603@ when the handler asked for input this client cannot provide
--- (a server bug: handlers should check 'clientSupportsInput').
+-- | Render only the capabilities missing from this round. The keys in
+-- inputRequests are handler-defined IDs, not capability names. Multiple
+-- questions can require the same capability or different elicitation modes.
+missingCapabilities :: [InputRequest] -> Maybe Value
+missingCapabilities requests =
+  toJSON . Map.fromListWith KM.union <$> traverse requirement requests
+  where
+    requirement :: InputRequest -> Maybe (Text, Object)
+    requirement (ElicitForm _ _) = elicitation "form"
+    requirement (ElicitUrl _ _) = elicitation "url"
+    requirement (RawInputRequest "elicitation/create" (Object params))
+      | KM.lookup "mode" params == Just (String "url") = elicitation "url"
+    requirement (RawInputRequest "elicitation/create" _) = elicitation "form"
+    requirement (RawInputRequest "sampling/createMessage" _) = Just ("sampling", KM.empty)
+    requirement (RawInputRequest "roots/list" _) = Just ("roots", KM.empty)
+    -- An unknown input method is a handler error. No declaration fixes it.
+    requirement (RawInputRequest _ _) = Nothing
+    elicitation mode = Just ("elicitation", KM.singleton mode (object []))
+
+-- | Validate all required capabilities before sealing an input round.
 inputRequiredResult :: StateCodec -> Text -> Maybe Value -> ClientContext
                     -> Map Text InputRequest -> Maybe Text
                     -> IO (Either JsonRpcError Value)
@@ -103,11 +120,14 @@ inputRequiredResult codec method params ctx requests state
   | Nothing <- clientProtocolVersion ctx =
       pure $ Left $ internalError
         "the handler requested input, which the client's protocol revision does not support"
-  | unsupported@(_ : _) <- [key | (key, request) <- Map.toList requests
-                                , not (clientSupportsInput ctx request)] =
-      pure $ Left $ internalError $
-        "the handler requested input the client cannot provide ("
-          <> T.intercalate ", " unsupported <> ")"
+  | missing@(_ : _) <- filter (not . clientSupportsInput ctx) (Map.elems requests) =
+      pure $ Left $ case missingCapabilities missing of
+        Nothing -> internalError "the handler requested an unknown input method"
+        Just caps -> JsonRpcError
+          { errorCode = -32021
+          , errorMessage = "Missing required client capability"
+          , errorData = Just $ object ["requiredCapabilities" .= caps]
+          }
   | otherwise = do
       now <- getPOSIXTime
       let payload = Payload

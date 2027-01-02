@@ -22,11 +22,10 @@ module MCP.Server.Transport.Http
 
 import           Control.Applicative      ((<|>))
 import           Control.Concurrent       (threadDelay)
-import           Control.Concurrent.Async (race)
-import           Control.Concurrent.MVar  (newMVar, withMVar)
+import           Control.Concurrent.Async (waitSTM, withAsync)
 import           Control.Concurrent.STM   (atomically, check, orElse,
+                                           newEmptyTMVarIO, putTMVar, takeTMVar,
                                            readTChan, readTVar, registerDelay)
-import           Control.Exception        (uninterruptibleMask_)
 import           Control.Monad            (forever, when)
 import           Data.Aeson
 import qualified Data.Aeson.KeyMap        as KM
@@ -294,7 +293,8 @@ handleMcpRequest codec config serverInfo handlers ctx req respond = do
           -- but only for dispatchable request methods, so unknown methods
           -- keep their 404 and notification bodies keep their 202
           | wantsStreamingResponse peek
-          -> handleStreamingRequest codec config serverInfo handlers ctx body respond
+          , Just value <- decoded
+          -> handleStreamingRequest codec config serverInfo handlers ctx modern value respond
           | otherwise -> do
               logVerbose config $ "Received POST body (" ++ show (BSL.length body) ++ " bytes): " ++ take 200 (show body)
               handleJsonRpcRequest codec config serverInfo handlers ctx modern body respond
@@ -495,52 +495,47 @@ handleSubscriptionsListen config src body respond =
                 write $ B.byteString ": keep-alive\n\n"
                 flush
 
--- | Serve a request that opted into request-scoped notifications: the
--- response is an SSE stream on which progress and client-log notifications
--- flow, followed by the final JSON-RPC response.
---
--- The handler runs in its own task, raced against a keep-alive writer that
--- doubles as the disconnect detector: when the client closes the stream the
--- next keep-alive write throws, the race cancels the handler task, and
--- nothing further is produced for the request.
-handleStreamingRequest :: StateCodec -> HttpConfig -> McpServerInfo -> McpServerHandlers -> ClientContext -> BSL.ByteString -> (Wai.Response -> IO Wai.ResponseReceived) -> IO Wai.ResponseReceived
-handleStreamingRequest codec config serverInfo handlers ctx body respond =
-  respond $ Wai.responseStream status200 sseHeaders $ \write flush -> do
-    -- One writer at a time, and a cancellation arriving mid-write cannot
-    -- split an event in half
-    streamLock <- newMVar ()
-    let sendChunk b = withMVar streamLock $ \_ -> uninterruptibleMask_ $ do
-          write b
-          flush
-        sendEvent v = sendChunk $ B.lazyByteString $ "data: " <> encode v <> "\n\n"
-        emit n = sendEvent (toJSON (n :: JsonRpcNotification))
-    case eitherDecode body of
-      Left err -> do
-        hPutStrLn stderr $ "JSON parse error: " ++ err
-        sendEvent $ toJSON $ makeErrorResponse RequestIdNull $ JsonRpcError
-          { errorCode = -32700, errorMessage = "Parse error", errorData = Nothing }
-      Right jsonValue -> case parseJsonRpcMessage jsonValue of
-        Left err -> do
-          hPutStrLn stderr $ "JSON-RPC parse error: " ++ err
-          sendEvent $ toJSON $ makeErrorResponse RequestIdNull $ JsonRpcError
-            { errorCode = -32600, errorMessage = "Invalid Request", errorData = Nothing }
+-- A single writer drains notifications before the final response. A
+-- one-place buffer keeps backpressure on handlers even for slow clients.
+data StreamEvent
+  = KeepAlive
+  | Notify JsonRpcNotification
+  | Finished (Maybe JsonRpcMessage)
+
+-- | A handler can discover a missing capability while preparing its first
+-- input round. Delay committing modern HTTP headers until its first event,
+-- completion or keep-alive. After the stream starts, errors can only be
+-- delivered in-band. A failed write cancels the scoped handler task.
+handleStreamingRequest :: StateCodec -> HttpConfig -> McpServerInfo -> McpServerHandlers -> ClientContext -> Bool -> Value -> (Wai.Response -> IO Wai.ResponseReceived) -> IO Wai.ResponseReceived
+handleStreamingRequest codec config serverInfo handlers ctx modern value respond = do
+  events <- newEmptyTMVarIO
+  let enqueue = atomically . putTMVar events
+      keepAlive = forever $ threadDelay 5000000 >> enqueue KeepAlive
+      dispatch = case parseJsonRpcMessage value of
+        Left _ -> pure $ Just $ JsonRpcMessageResponse $ makeErrorResponse RequestIdNull $
+          JsonRpcError (-32600) "Invalid Request" Nothing
         Right message -> do
           logVerbose config $ "Processing streaming HTTP message: " ++ show (getMessageSummary message)
-          -- 5s: short enough that an abandoned handler is cancelled
-          -- promptly (a write to a closed connection is what surfaces the
-          -- disconnect), long enough to stay negligible on the wire
-          let keepAlive :: IO ()
-              keepAlive = forever $ do
-                threadDelay 5000000
-                sendChunk $ B.byteString ": keep-alive\n\n"
-          outcome <- race
-            (handleMcpMessage serverInfo (httpCacheHints config) codec
-              (httpNotifSupport config) emit handlers ctx message)
-            keepAlive
-          case outcome of
-            Left (Just responseMsg) -> sendEvent (encodeJsonRpcMessage responseMsg)
-            Left Nothing            -> pure ()
-            Right ()                -> pure ()
+          handleMcpMessage serverInfo (httpCacheHints config) codec
+            (httpNotifSupport config) (enqueue . Notify) handlers ctx message
+  withAsync dispatch $ \worker -> withAsync keepAlive $ \_ -> do
+    let next = atomically $ takeTMVar events `orElse` (Finished <$> waitSTM worker)
+        stream first = respond $ Wai.responseStream status200 sseHeaders $ \write flush -> do
+          let send v = write (B.lazyByteString ("data: " <> encode v <> "\n\n")) >> flush
+              loop KeepAlive = do
+                write (B.byteString ": keep-alive\n\n")
+                flush
+                next >>= loop
+              loop (Notify n) = send (toJSON n) >> next >>= loop
+              loop (Finished result) = mapM_ (send . encodeJsonRpcMessage) result
+          first >>= loop
+    if not modern then stream next else do
+      first <- next
+      case first of
+        Finished (Just msg) | statusForResponse True msg == status400 ->
+          respond $ Wai.responseLBS status400 [("Content-Type", "application/json")]
+            (encode (encodeJsonRpcMessage msg))
+        _ -> stream (pure first)
 
 -- | Handle JSON-RPC request from HTTP body
 handleJsonRpcRequest :: StateCodec -> HttpConfig -> McpServerInfo -> McpServerHandlers -> ClientContext -> Bool -> BSL.ByteString -> (Wai.Response -> IO Wai.ResponseReceived) -> IO Wai.ResponseReceived
@@ -597,11 +592,12 @@ handleSingleJsonRpc codec config serverInfo handlers ctx modern jsonValue respon
 
 -- | The HTTP status for a JSON-RPC response. Modern (2026-07-28) requests
 -- map protocol-level failures onto HTTP statuses — 404 for an unknown RPC
--- method, 400 for an unsupported protocol version — so era-probing clients
+-- method, 400 for an unsupported version or missing
+-- required client capability — so era-probing clients
 -- can distinguish them; legacy requests always get 200 as before.
 statusForResponse :: Bool -> JsonRpcMessage -> Status
 statusForResponse True (JsonRpcMessageResponse r) = case responseError r of
   Just e | errorCode e == -32601 -> status404
-         | errorCode e == -32022 -> status400
+         | errorCode e `elem` [-32021, -32022] -> status400
   _ -> status200
 statusForResponse _ _ = status200

@@ -1,9 +1,6 @@
 server:
   # Version negotiation currently takes precedence over header mismatch.
   - server-stateless:sep-2575-http-server-header-mismatch-400
-  # Unsupported input requests produce -32603 instead of -32021 and HTTP 400.
-  - server-stateless:sep-2575-server-rejects-undeclared-capability
-  - server-stateless:sep-2575-missing-capability-http-400
   # Warnings also count against the baseline. Resource errors omit data.uri.
   - sep-2164-resource-not-found:sep-2164-data-uri
   # The probe submits unsolicited answers without the issued requestState.
