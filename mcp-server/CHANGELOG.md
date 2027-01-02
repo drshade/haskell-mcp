@@ -2,6 +2,8 @@
 
 ## 0.4.0.2 - ???
 
+* Ignore surrounding spaces and tabs in HTTP `MCP-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` headers before comparing them with the body.
 * Require a string `io.modelcontextprotocol/protocolVersion` and an object
   `io.modelcontextprotocol/clientCapabilities` in modern request `params._meta`,
   including `server/discover` probes and `subscriptions/listen`. An empty

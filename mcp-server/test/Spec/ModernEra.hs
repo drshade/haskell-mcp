@@ -226,6 +226,17 @@ spec = describe "Dual-era protocol support" $ do
         , ("Mcp-Name", "get_weather")
         ]) peek `shouldBe` Nothing
 
+    it "ignores only surrounding HTTP spaces and tabs before decoding names" $ do
+      let checkName name header = validateRequestHeaders (reqWith
+            [ ("MCP-Protocol-Version", " \t2026-07-28\t ")
+            , ("Mcp-Method", "\ttools/call ")
+            , ("Mcp-Name", header)
+            ]) (peekBody (modernBody (name :: Text)))
+      checkName "a b" " a b\t" `shouldBe` Nothing
+      checkName " ok " " =?base64?IG9rIA==?=\t" `shouldBe` Nothing
+      fmap errorCode (checkName "ab" "a b") `shouldBe` Just (-32020)
+      fmap errorCode (checkName " ok " " ok ") `shouldBe` Just (-32020)
+
     it "rejects a missing Mcp-Method header with HeaderMismatch" $ do
       let peek = peekBody (modernBody ("get_weather" :: Text))
       fmap errorCode (validateRequestHeaders (reqWith
