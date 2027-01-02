@@ -1,7 +1,7 @@
 # Upstream server conformance
 
 Run the two active HTTP suites from the repository root with GHC, Cabal,
-Node.js (CI uses 24) and npm installed.
+Node.js 24 and npm installed.
 
 ```sh
 cabal update
@@ -9,8 +9,8 @@ cabal update
 ```
 
 The script builds a separate fixture with the local protocol and server
-libraries. npm fetches the pinned [upstream runner](https://github.com/modelcontextprotocol/conformance)
-on first use. Each invocation starts a temporary server on a free loopback
+libraries. Each run uses `npm ci` to install the [upstream runner](https://github.com/modelcontextprotocol/conformance)
+and its locked dependencies under `conformance/`. Each invocation starts a temporary server on a free loopback
 port, allows that origin, runs the CLI and shuts down the server. No npm
 dependency is needed to build or test the published packages.
 
@@ -20,12 +20,12 @@ CI uploads these reports even when a check fails.
 
 ## Inspect one scenario without a baseline
 
-After building the fixture, run the following from the root. A nonzero
+After running the script once, run the following from the root. A nonzero
 exit is expected for a scenario with outstanding failures.
 
 ```sh
 server=$(cabal list-bin --project-file=conformance.project exe:conformance-server)
-npm exec --yes --ignore-scripts --package=@modelcontextprotocol/conformance@0.2.0 -- \
+PATH="$PWD/conformance/node_modules/.bin:$PATH" \
   "$server" --spec-version 2026-07-28 --scenario server-stateless \
   --output-dir dist-newstyle/inspect
 ```
@@ -36,6 +36,9 @@ A green run means the observed failures and warnings match the baseline.
 Review each change to a dated YAML file. Add only individual check IDs,
 with a reason. Remove expectations alongside a fix. Upstream collapses
 repeated IDs to one verdict and tolerates absent or skipped checks.
+When upgrading the runner, compare scenario counts (31 legacy and 37
+modern in 0.2.0) and check IDs with the previous reports. Investigate
+missing coverage before updating the baselines.
 
 - **2025-11-25** covers legacy initialization. We omit session IDs,
   session-level logging, resource subscriptions and server-initiated

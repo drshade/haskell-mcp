@@ -15,8 +15,9 @@ the JSON messages and how the server behaves over HTTP.
 
 Run the official MCP conformance CLI against a standalone fixture built
 with the public server API. Exercise the active server suite once under
-2025-11-25 and once under 2026-07-28. Pin the runner version and review
-changes to the two expected-failure files alongside any upgrade.
+2025-11-25 and once under 2026-07-28. Lock the runner and its dependencies in
+`conformance/package-lock.json`. Review changes to scenario coverage and
+both expected-failure files alongside any upgrade.
 
 Use an isolated Cabal project and one Linux CI job. The fixture supplies
 the tools, prompts, resources and change notifications the scenarios need.

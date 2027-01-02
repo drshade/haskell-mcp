@@ -7,11 +7,13 @@ server=$(cabal list-bin --project-file=conformance.project exe:conformance-serve
 reports=$(mktemp -d dist-newstyle/conformance.XXXXXXXX)
 echo "Conformance reports in $reports"
 
+npm ci --prefix conformance --ignore-scripts --no-audit --no-fund --prefer-offline
+export PATH="$PWD/conformance/node_modules/.bin:$PATH"
+
 status=0
 for revision in 2025-11-25 2026-07-28; do
   echo "Testing MCP $revision"
-  npm exec --yes --ignore-scripts --package=@modelcontextprotocol/conformance@0.2.0 -- \
-    "$server" --spec-version "$revision" --suite active \
+  "$server" --spec-version "$revision" --suite active \
     --expected-failures "conformance/$revision.yml" \
     --output-dir "$reports/$revision" || status=1
 done
