@@ -1,6 +1,6 @@
 # ADR 0015 — Upstream server conformance testing
 
-- **Status** — Accepted
+- **Status** — Landed
 - **Date** — 2027-01-02
 - **Depends on** — —
 

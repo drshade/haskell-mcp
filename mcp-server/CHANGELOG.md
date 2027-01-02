@@ -1,6 +1,6 @@
 # Revision history for mcp-server
 
-## 0.4.0.2 - ???
+## 0.4.0.2 - 2027-01-02
 
 * Ignore surrounding spaces and tabs in HTTP `MCP-Protocol-Version`,
   `Mcp-Method` and `Mcp-Name` headers before comparing them with the body.
