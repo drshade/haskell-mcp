@@ -13,7 +13,7 @@ import MCP.Server.Handlers (handleMcpMessage)
 import MCP.Server.JsonRpc
 import MCP.Server.Notifications
 import Test.Hspec
-import TestHelpers (testStateCodec)
+import TestHelpers (modernMeta, testStateCodec)
 
 subId :: RequestId
 subId = RequestIdNumber 7
@@ -149,11 +149,11 @@ spec = describe "Change notifications" $ do
       KM.lookup "resources" caps `shouldBe` Just (object [])
 
     it "modern discover advertises listChanged and subscribe when listen is served" $ do
-      caps <- capsOf =<< run (NotificationSupport False True) "server/discover" Nothing
+      caps <- capsOf =<< run (NotificationSupport False True) "server/discover" (Just (object ["_meta" .= modernMeta]))
       KM.lookup "tools" caps `shouldBe` Just (object ["listChanged" .= True])
       KM.lookup "resources" caps `shouldBe`
         Just (object ["subscribe" .= True, "listChanged" .= True])
 
     it "no support means nothing extra is advertised" $ do
-      caps <- capsOf =<< run noNotificationSupport "server/discover" Nothing
+      caps <- capsOf =<< run noNotificationSupport "server/discover" (Just (object ["_meta" .= modernMeta]))
       KM.lookup "tools" caps `shouldBe` Just (object [])

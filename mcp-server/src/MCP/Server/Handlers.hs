@@ -39,7 +39,6 @@ import           Control.Exception      (SomeAsyncException, SomeException,
                                          throwIO, try)
 import           Control.Monad          (when)
 import           Data.Aeson
-import qualified Data.Aeson.Key         as Key
 import qualified Data.Aeson.KeyMap      as KM
 import qualified Data.Map               as Map
 import           Data.Maybe             (fromMaybe, isJust)
@@ -49,6 +48,7 @@ import           System.IO              (hPutStrLn, stderr)
 
 import           MCP.Server.Internal.InputRound (beginRound,
                                                  inputRequiredResult)
+import           MCP.Server.Internal.RequestMeta
 import           MCP.Server.JsonRpc
 import           MCP.Server.Protocol
 import           MCP.Server.RequestState        (StateCodec)
@@ -89,38 +89,6 @@ validateProtocolVersion :: Text -> Either Text Text
 validateProtocolVersion clientVersion
   | clientVersion `elem` supportedVersions = Right clientVersion  -- Supported: echo the client's own version
   | otherwise = Right protocolVersion  -- Unknown: negotiate down to the server's default version
-
--- | Look up an @io.modelcontextprotocol/\<key\>@ entry in a request's
--- params @_meta@ object.
-metaLookup :: Text -> Maybe Value -> Maybe Value
-metaLookup key params = plainMetaLookup ("io.modelcontextprotocol/" <> key) params
-
--- | Look up an unprefixed key in a request's params @_meta@ object
--- (e.g. @progressToken@, which the spec defines without a prefix).
-plainMetaLookup :: Text -> Maybe Value -> Maybe Value
-plainMetaLookup key params = do
-  Object o <- params
-  Object m <- KM.lookup "_meta" o
-  KM.lookup (Key.fromText key) m
-
--- | The protocol revision a request declares in its params @_meta@
--- (modern, 2026-07-28+ clients). 'Nothing' for legacy requests.
-metaProtocolVersion :: Maybe Value -> Maybe Text
-metaProtocolVersion params = case metaLookup "protocolVersion" params of
-  Just (String v) -> Just v
-  _               -> Nothing
-
--- | The @UnsupportedProtocolVersionError@ (-32022) for a declared version
--- this library does not implement, listing what it does.
-unsupportedVersionError :: Text -> JsonRpcError
-unsupportedVersionError requested = JsonRpcError
-  { errorCode = -32022
-  , errorMessage = "Unsupported protocol version"
-  , errorData = Just $ object
-      [ "supported" .= allVersions
-      , "requested" .= requested
-      ]
-  }
 
 -- | Methods whose modern results carry the required cacheability fields.
 cacheableMethods :: [Text]
@@ -190,10 +158,8 @@ decorateModern serverInfo hints method resp = case responseResult resp of
 
 -- | Handle an MCP message and return a response if needed.
 --
--- The server is dual-era: a request that declares a protocol revision in
--- its params @_meta@ (2026-07-28+) is served statelessly with the modern
--- result envelope; a request that does not is served exactly as before
--- under the revision negotiated by @initialize@.
+-- Modern requests must provide version and capability metadata. Legacy
+-- clients can still use the revision negotiated by @initialize@.
 --
 -- @codec@ seals and opens the @requestState@ of multi round-trip requests
 -- (see "MCP.Server.RequestState").
@@ -214,15 +180,10 @@ handleMcpMessage :: McpServerInfo
 handleMcpMessage serverInfo hints codec notifSupport emit handlers ctx0 (JsonRpcMessageRequest req) = do
   let params = requestParams req
       declaredVersion = metaProtocolVersion params
-  case declaredVersion of
-    Just v | v `notElem` modernVersions ->
-      return $ Just $ JsonRpcMessageResponse $
-        makeErrorResponse (requestId req) (unsupportedVersionError v)
-    _ -> do
-      -- server/discover is itself a modern-revision method (and the
-      -- backwards-compatibility probe), so it always gets the modern
-      -- envelope even if a probing client omitted _meta.
-      let modern = isJust declaredVersion || requestMethod req == "server/discover"
+  case validateRequestMeta False (requestMethod req) params of
+    Just err -> return $ Just $ JsonRpcMessageResponse $ makeErrorResponse (requestId req) err
+    Nothing -> do
+      let modern = isJust declaredVersion
           ctx = ctx0
             { clientProtocolVersion = declaredVersion
             , clientInfo = metaLookup "clientInfo" params
@@ -235,7 +196,7 @@ handleMcpMessage serverInfo hints codec notifSupport emit handlers ctx0 (JsonRpc
         -- negotiate statelessly) nor ping (removed) — a request declaring a
         -- modern revision must be served "according to this revision", so
         -- these are unknown methods there.
-        m | isJust declaredVersion, m `elem` ["initialize", "ping"] ->
+        m | modern, m `elem` ["initialize", "ping"] ->
               return $ makeErrorResponse (requestId req) $ JsonRpcError
                 { errorCode = -32601
                 , errorMessage = "Method not found: " <> m

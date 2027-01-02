@@ -13,6 +13,7 @@ module TestHelpers
   , shouldBePromptText
     -- * Request state
   , testStateCodec
+  , modernMeta
     -- * Schema access
   , schemaTypeName
   , schemaProps
@@ -20,7 +21,7 @@ module TestHelpers
   , lookupProp
   ) where
 
-import           Data.Aeson (Value (..))
+import           Data.Aeson (Value (..), object, (.=))
 import qualified Data.ByteString as BS
 import qualified Data.Aeson.KeyMap as KM
 import           Data.Map   (Map)
@@ -29,6 +30,13 @@ import           Data.Text  (Text)
 import qualified Data.Text  as T
 import           MCP.Server
 import           Test.Hspec
+
+-- | Minimum valid request metadata for the stateless revision.
+modernMeta :: Value
+modernMeta = object
+  [ "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+  , "io.modelcontextprotocol/clientCapabilities" .= object []
+  ]
 
 -- | Tool arguments where every value is a JSON string (exercises the lenient
 -- string-fallback parsing that pre-0.2 clients rely on).

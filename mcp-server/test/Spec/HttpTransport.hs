@@ -133,6 +133,42 @@ resultIn raw = do
 
 spec :: Spec
 spec = describe "HTTP transport (in-process WAI)" $ do
+  let rejectsMissingMeta meta = do
+        (status, headers, body) <- post (modernHeaders "ok") (toolCall "ok" meta)
+        HTTP.statusCode status `shouldBe` 400
+        lookup "Content-Type" headers `shouldBe` Just "application/json"
+        fmap fst (errorIn body) `shouldBe` Just (-32602)
+        (decodeStrict body >>= KM.lookup "id") `shouldBe` Just (Number 7)
+
+  let versionHeader = [("MCP-Protocol-Version", "2026-07-28")]
+  it "negotiates legacy initialize even with a modern version header" $ do
+    (status, _, body) <- post versionHeader $ object
+      [ "jsonrpc" .= String "2.0", "id" .= (1 :: Int), "method" .= String "initialize"
+      , "params" .= object
+          [ "protocolVersion" .= String "2026-07-28"
+          , "capabilities" .= object []
+          , "clientInfo" .= object ["name" .= String "test", "version" .= String "1"]
+          ]
+      ]
+    HTTP.statusCode status `shouldBe` 200
+    (resultIn body >>= KM.lookup "protocolVersion") `shouldBe` Just (String "2025-11-25")
+
+  it "does not require request metadata on notifications or responses" $ do
+    let accepted fields = do
+          (status, _, _) <- post versionHeader (object (("jsonrpc" .= String "2.0") : fields))
+          HTTP.statusCode status `shouldBe` 202
+    accepted ["method" .= String "notifications/initialized"]
+    accepted ["id" .= (1 :: Int), "result" .= object []]
+
+  it "uses the modern HTTP header to reject an absent _meta" $
+    rejectsMissingMeta []
+
+  it "rejects a missing body version before committing to SSE" $
+    rejectsMissingMeta ["progressToken" .= String "t", "io.modelcontextprotocol/clientCapabilities" .= object []]
+
+  it "rejects missing capabilities before committing to SSE" $
+    rejectsMissingMeta ["progressToken" .= String "t", "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"]
+
   it "carries a multi round-trip request across two POSTs" $ do
     (status1, _, body1) <- post (modernHeaders "ask") (askCall [])
     HTTP.statusCode status1 `shouldBe` 200
@@ -171,7 +207,8 @@ spec = describe "HTTP transport (in-process WAI)" $ do
       , ("Mcp-Method", "tools/call")
       , ("Mcp-Name", "boom")
       ]
-      (toolCall "boom" ["io.modelcontextprotocol/protocolVersion" .= ("2026-07-28" :: Text)])
+      (toolCall "boom" [ "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+                       , "io.modelcontextprotocol/clientCapabilities" .= object [] ])
     HTTP.statusCode status `shouldBe` 200
     fmap fst (errorIn body) `shouldBe` Just (-32603)
     -- an error carries no result envelope

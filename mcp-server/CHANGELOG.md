@@ -1,5 +1,15 @@
 # Revision history for mcp-server
 
+## 0.4.0.2 - ???
+
+* Require a string `io.modelcontextprotocol/protocolVersion` and an object
+  `io.modelcontextprotocol/clientCapabilities` in modern request `params._meta`,
+  including `server/discover` probes and `subscriptions/listen`. An empty
+  capabilities object is valid. Invalid metadata returns JSON-RPC `-32602`
+  before dispatch (HTTP 400, even when streaming was requested).
+* A modern HTTP version header now requires modern request metadata.
+  Legacy `initialize` still negotiates its version in the body.
+
 ## 0.4.0.1 - 2027-01-02
 
 * stdio: stdin is read as UTF-8 whatever the locale. Under an ASCII locale

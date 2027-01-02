@@ -6,6 +6,7 @@ module Spec.StdioTransport (spec) where
 
 import Control.Exception (bracket)
 import Data.Aeson
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Lazy as BSL
 import qualified Data.ByteString.Lazy.Char8 as BSLC
 import Data.Text (Text)
@@ -27,15 +28,15 @@ echoingServer = noHandlers
 -- | Serve the given stdin contents, returning what was written to stdout.
 -- stdin starts out decoding with the given encoding, as it would under a
 -- locale that uses it.
-serveStdin :: TextEncoding -> BSL.ByteString -> IO BSL.ByteString
-serveStdin initialEncoding input =
+serveStdin :: StdioConfig -> TextEncoding -> BSL.ByteString -> IO BSL.ByteString
+serveStdin config initialEncoding input =
   withTempFile $ \inputPath -> withTempFile $ \outputPath -> do
     BSL.writeFile inputPath input
     withFile inputPath ReadMode $ \inputHandle ->
       withFile outputPath WriteMode $ \outputHandle ->
         redirecting stdin inputHandle $ redirecting stdout outputHandle $ do
           hSetEncoding stdin initialEncoding
-          runMcpServerStdio (McpServerInfo "T" "1" "") echoingServer
+          runMcpServerStdioWithConfig config (McpServerInfo "T" "1" "") echoingServer
     BSL.readFile outputPath
   where
     withTempFile = bracket newTempFile removeFile
@@ -52,7 +53,24 @@ serveStdin initialEncoding input =
       hClose saved
 
 spec :: Spec
-spec = describe "Stdio transport" $
+spec = describe "Stdio transport" $ do
+  it "rejects a malformed listen request before acknowledging a subscription" $ do
+    (_, source) <- newMcpNotifier
+    let config = defaultStdioConfig { stdioNotifications = Just source }
+        request = object
+          [ "jsonrpc" .= String "2.0", "id" .= (7 :: Int)
+          , "method" .= String "subscriptions/listen"
+          , "params" .= object ["_meta" .= object
+              ["io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"]]
+          ]
+    output <- serveStdin config utf8 (encode request <> "\n")
+    case map decode (BSLC.lines output) of
+      [Just (Object response)] -> do
+        KM.lookup "id" response `shouldBe` Just (Number 7)
+        Just (Object err) <- pure (KM.lookup "error" response)
+        KM.lookup "code" err `shouldBe` Just (Number (-32602))
+      _ -> expectationFailure (show output)
+
   it "reads requests as UTF-8 whatever encoding the locale gives stdin" $ do
     let toolName = "Zoë 🎉" :: Text
         request = object
@@ -69,5 +87,5 @@ spec = describe "Stdio transport" $
               , "message" .= ("Unknown tool: " <> toolName)
               ]
           ]
-    output <- serveStdin latin1 (encode request <> "\n")
+    output <- serveStdin defaultStdioConfig latin1 (encode request <> "\n")
     map eitherDecode (BSLC.lines output) `shouldBe` [Right response]

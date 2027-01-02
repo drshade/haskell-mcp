@@ -15,7 +15,7 @@ name: mcp-server
 -- PVP summary:     +-+------- breaking API changes
 --                  | | +----- non-breaking API additions
 --                  | | | +--- code changes with no API change
-version: 0.4.0.1
+version: 0.4.0.2
 -- A short (one-line) description of the package.
 synopsis: Library for building Model Context Protocol (MCP) servers
 -- A longer description of the package.
@@ -87,6 +87,7 @@ library
     MCP.Server.Derive.Internal
     MCP.Server.Internal.InputRound
     MCP.Server.Internal.Json
+    MCP.Server.Internal.RequestMeta
 
   -- Modules included in this library but not exported.
   -- other-modules:

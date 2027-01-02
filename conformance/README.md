@@ -45,7 +45,7 @@ missing coverage before updating the baselines.
   requests. The latter scenarios call diagnostic tools the fixture
   cannot implement on that transport.
 - **2026-07-28** covers stateless requests. Outstanding failures concern
-  mandatory metadata, header error precedence and missing client capabilities.
+  header error precedence and missing client capabilities.
   Warnings cover missing resource error details and a probe that supplies
   answers without obtaining a request state first. Our server ignores
   unsolicited answers. Preserve that behaviour when investigating the probe.
