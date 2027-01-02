@@ -20,6 +20,13 @@ main = do
   roundTrip (ToolsListRequest Nothing)
   roundTrip (ToolsCallResponse [ContentText "value"] (Just False) (Just raw) Nothing)
   roundTrip (InitializeRequest protocolVersion (object []) raw)
+  let greeting = InitializeResponse protocolVersion (ServerCapabilities Nothing Nothing Nothing Nothing Nothing)
+        . McpServerInfo "server" "1.0"
+      identity = object ["name" .= String "server", "version" .= String "1.0"]
+      initialized fields = object (["protocolVersion" .= protocolVersion, "capabilities" .= object [], "serverInfo" .= identity] ++ fields)
+  roundTrip (greeting "Read me")
+  unless (toJSON (greeting "Read me") == initialized ["instructions" .= String "Read me"]) (fail "instructions placement")
+  unless (toJSON (greeting "") == initialized []) (fail "empty instructions")
   roundTrip (PromptsGetResponse Nothing [PromptMessage RoleUser (ContentText "ok")] Nothing)
   roundTrip (CompleteRequest (CompletionRefPrompt "a") "b" "v" mempty)
   roundTrip (makeSuccessResponse (RequestIdNumber 4) Null)
