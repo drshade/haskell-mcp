@@ -140,6 +140,26 @@ spec = describe "HTTP transport (in-process WAI)" $ do
         fmap fst (errorIn body) `shouldBe` Just (-32602)
         (decodeStrict body >>= KM.lookup "id") `shouldBe` Just (Number 7)
 
+  let versionHeader = [("MCP-Protocol-Version", "2026-07-28")]
+  it "negotiates legacy initialize even with a modern version header" $ do
+    (status, _, body) <- post versionHeader $ object
+      [ "jsonrpc" .= String "2.0", "id" .= (1 :: Int), "method" .= String "initialize"
+      , "params" .= object
+          [ "protocolVersion" .= String "2026-07-28"
+          , "capabilities" .= object []
+          , "clientInfo" .= object ["name" .= String "test", "version" .= String "1"]
+          ]
+      ]
+    HTTP.statusCode status `shouldBe` 200
+    (resultIn body >>= KM.lookup "protocolVersion") `shouldBe` Just (String "2025-11-25")
+
+  it "does not require request metadata on notifications or responses" $ do
+    let accepted fields = do
+          (status, _, _) <- post versionHeader (object (("jsonrpc" .= String "2.0") : fields))
+          HTTP.statusCode status `shouldBe` 202
+    accepted ["method" .= String "notifications/initialized"]
+    accepted ["id" .= (1 :: Int), "result" .= object []]
+
   it "uses the modern HTTP header to reject an absent _meta" $
     rejectsMissingMeta []
 

@@ -47,7 +47,9 @@ validateRequestMeta modernHeader method params =
       | Just (Object _) <- metaLookup "clientCapabilities" params -> Nothing
       | otherwise -> invalid "clientCapabilities" "an object"
     Nothing
-      | not modernHeader
+      -- The legacy handshake negotiates its version in params. A header
+      -- alone must not force initialize into the stateless protocol.
+      | not modernHeader || method == "initialize"
       , method `notElem` ["server/discover", "subscriptions/listen"]
       , Nothing <- metaLookup "clientCapabilities" params
       , Nothing <- metaLookup "clientInfo" params -> Nothing
