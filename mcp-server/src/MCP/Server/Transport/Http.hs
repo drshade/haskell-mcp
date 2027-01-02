@@ -25,7 +25,9 @@ import           Control.Concurrent       (threadDelay)
 import           Control.Concurrent.Async (waitSTM, withAsync)
 import           Control.Concurrent.STM   (atomically, check, orElse,
                                            newEmptyTMVarIO, putTMVar, takeTMVar,
-                                           readTChan, readTVar, registerDelay)
+                                           newTVarIO, readTChan, readTVar,
+                                           registerDelay, writeTVar)
+import           Control.Exception        (finally)
 import           Control.Monad            (forever, when)
 import           Data.Aeson
 import qualified Data.Aeson.KeyMap        as KM
@@ -509,16 +511,24 @@ data StreamEvent
 handleStreamingRequest :: StateCodec -> HttpConfig -> McpServerInfo -> McpServerHandlers -> ClientContext -> Bool -> Value -> (Wai.Response -> IO Wai.ResponseReceived) -> IO Wai.ResponseReceived
 handleStreamingRequest codec config serverInfo handlers ctx modern value respond = do
   events <- newEmptyTMVarIO
-  let enqueue = atomically . putTMVar events
+  -- A handler may give its progress callback to another thread. Unblock
+  -- pending producers and discard late notifications when the stream ends.
+  open <- newTVarIO True
+  let close = atomically (writeTVar open False)
+      enqueue event = atomically $ do
+        active <- readTVar open
+        when active (putTMVar events event)
       keepAlive = forever $ threadDelay 5000000 >> enqueue KeepAlive
       dispatch = case parseJsonRpcMessage value of
-        Left _ -> pure $ Just $ JsonRpcMessageResponse $ makeErrorResponse RequestIdNull $
-          JsonRpcError (-32600) "Invalid Request" Nothing
+        Left err -> do
+          hPutStrLn stderr $ "JSON-RPC parse error: " ++ err
+          pure $ Just $ JsonRpcMessageResponse $ makeErrorResponse RequestIdNull $
+            JsonRpcError (-32600) "Invalid Request" Nothing
         Right message -> do
           logVerbose config $ "Processing streaming HTTP message: " ++ show (getMessageSummary message)
           handleMcpMessage serverInfo (httpCacheHints config) codec
             (httpNotifSupport config) (enqueue . Notify) handlers ctx message
-  withAsync dispatch $ \worker -> withAsync keepAlive $ \_ -> do
+  withAsync (dispatch `finally` close) $ \worker -> withAsync keepAlive $ \_ -> flip finally close $ do
     let next = atomically $ takeTMVar events `orElse` (Finished <$> waitSTM worker)
         stream first = respond $ Wai.responseStream status200 sseHeaders $ \write flush -> do
           let send v = write (B.lazyByteString ("data: " <> encode v <> "\n\n")) >> flush

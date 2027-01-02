@@ -23,6 +23,7 @@ import MCP.Server
 import qualified Network.HTTP.Types as HTTP
 import qualified Network.Wai as Wai
 import Network.Wai.Internal (ResponseReceived (..))
+import System.Timeout (timeout)
 import Test.Hspec
 import TestHelpers (testStateCodec)
 import qualified Data.Map as Map
@@ -219,7 +220,9 @@ spec = describe "HTTP transport (in-process WAI)" $ do
   it "cancels the running handler when the first SSE write fails" $ do
     released <- newIORef False
     finished <- newIORef False
+    callback <- newIORef Nothing
     let slow ctx _ _ = flip finally (writeIORef released True) $ do
+          writeIORef callback (Just (reportProgress ctx 3 Nothing Nothing))
           reportProgress ctx 1 Nothing Nothing
           threadDelay 5000000
           writeIORef finished True
@@ -237,6 +240,9 @@ spec = describe "HTTP transport (in-process WAI)" $ do
     application req disconnect `shouldThrow` anyIOException
     readIORef released `shouldReturn` True
     readIORef finished `shouldReturn` False
+    -- A retained callback must not block on the abandoned one-place queue.
+    Just emit <- readIORef callback
+    timeout 1000000 (emit >> emit) `shouldReturn` Just ()
 
   it "requests input when sampling was declared" $ do
     (status, _, body) <- sample sampling []
