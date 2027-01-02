@@ -1,4 +1,4 @@
-## 0.1.0.1 - ???
+## 0.1.0.1 - 2027-01-02
 
 * `InitializeResponse` encodes `instructions` at the top level of the result,
   where the spec puts it, and omits it when empty. It was nested in
