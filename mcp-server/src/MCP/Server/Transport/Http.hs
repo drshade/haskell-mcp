@@ -550,9 +550,11 @@ handleStreamingRequest codec config serverInfo handlers ctx modern value respond
     if not modern then stream next else do
       first <- next
       case first of
-        Finished (Just msg) | statusForResponse True msg == status400 ->
-          respond $ Wai.responseLBS status400 [("Content-Type", "application/json")]
-            (encode (encodeJsonRpcMessage msg))
+        Finished (Just msg)
+          | let status = statusForResponse True msg
+          , status /= status200 ->
+              respond $ Wai.responseLBS status [("Content-Type", "application/json")]
+                (encode (encodeJsonRpcMessage msg))
         _ -> stream (pure first)
 
 -- | Handle JSON-RPC request from HTTP body
