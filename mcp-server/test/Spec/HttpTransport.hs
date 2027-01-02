@@ -207,6 +207,25 @@ spec = describe "HTTP transport (in-process WAI)" $ do
   it "rejects missing capabilities before committing to SSE" $
     rejectsMissingMeta ["progressToken" .= String "t", "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"]
 
+  let listResources meta = object
+        [ "jsonrpc" .= String "2.0", "id" .= Number 7, "method" .= String "resources/list"
+        , "params" .= object ["_meta" .= object (("progressToken" .= String "t") : meta)]
+        ]
+  it "returns 404 before opening SSE for an unimplemented modern method" $ do
+    (status, headers, body) <- post (("Mcp-Method", "resources/list") : versionHeader) $
+      listResources [ "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+                    , "io.modelcontextprotocol/clientCapabilities" .= object [] ]
+    HTTP.statusCode status `shouldBe` 404
+    lookup "Content-Type" headers `shouldBe` Just "application/json"
+    fmap fst (errorIn body) `shouldBe` Just (-32601)
+    (decodeStrict body >>= KM.lookup "id") `shouldBe` Just (Number 7)
+
+  it "keeps legacy method errors in the requested stream" $ do
+    (status, headers, body) <- post [] (listResources [])
+    HTTP.statusCode status `shouldBe` 200
+    lookup "Content-Type" headers `shouldBe` Just "text/event-stream"
+    fmap fst (errorIn body) `shouldBe` Just (-32601)
+
   let sampling = object ["sampling" .= object []]
       sample caps extra = post (modernHeaders "sample") $ toolCall "sample"
         (["io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"

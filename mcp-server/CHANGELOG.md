@@ -17,6 +17,8 @@
   unsupported revisions still return `-32022` with the supported versions.
 * Include the requested URI in `error.data.uri` when a modern
   `resources/read` handler returns `ResourceNotFound`.
+* Return HTTP 404 for unimplemented modern methods even when a client
+  requests progress or logs, provided the SSE stream has not started.
 
 ## 0.4.0.1 - 2027-01-02
 
