@@ -365,6 +365,12 @@ The read handler matches template URIs such as
 constructor's fields; typed fields like `Int` are parsed, and a failing
 segment yields an invalid-params error.
 
+Percent-encode the UTF-8 bytes of non-ASCII characters in resource URI
+paths. For example, request `resource://product_detail/caf%C3%A9` to pass
+`café` to the handler as the SKU. A raw `é` in the URI fails validation
+before the handler runs. For modern HTTP requests, use the same
+percent-encoded URI in `Mcp-Name` and `params.uri`.
+
 ## Argument completion
 
 Provide a `completions` handler to serve `completion/complete` for prompt

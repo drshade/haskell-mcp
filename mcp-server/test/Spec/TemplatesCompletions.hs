@@ -118,6 +118,23 @@ spec = describe "Resource templates and completions" $ do
         Left (ResourceNotFound _) -> pure ()
         other -> expectationFailure $ "Expected ResourceNotFound but got: " ++ show other
 
+  describe "resources/read URI encoding" $ do
+    let readProfile uri = runReq (noHandlers { resources = Just templResourceHandlers })
+          "resources/read" (Just (object ["_meta" .= modernMeta, "uri" .= String uri]))
+
+    it "decodes UTF-8 template fields and preserves the encoded resource URI" $ do
+      let uri = "resource://member_profile/caf%C3%A9"
+      result <- resultOf =<< readProfile uri
+      KM.lookup "contents" result `shouldBe` Just (toJSON
+        [object ["uri" .= uri, "mimeType" .= String "text/plain", "text" .= String "Profile of café"]])
+
+    it "rejects a raw non-ASCII path as invalid parameters" $ do
+      resp <- readProfile "resource://member_profile/café"
+      case resp of
+        Just (JsonRpcMessageResponse r) ->
+          fmap errorCode (responseError r) `shouldBe` Just (-32602)
+        other -> expectationFailure $ "Expected a response, got: " ++ show other
+
   describe "resources/templates/list dispatch" $ do
     it "returns templates and carries the modern cache envelope" $ do
       let handlers = noHandlers { resourceTemplates = Just templTemplates }
