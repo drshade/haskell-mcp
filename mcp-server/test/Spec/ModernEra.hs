@@ -157,6 +157,35 @@ spec = describe "Dual-era protocol support" $ do
             other -> expectationFailure $ "supported not a list: " ++ show other
         other -> expectationFailure $ "no error data: " ++ show other
 
+  describe "Resource error data" $ do
+    let uri = String "test://missing/a%2Fb?lang=en#part"
+        missing = ResourceNotFound "no matching entry"
+        readError failure params = do
+          let handlers = noHandlers
+                { resources = Just (\_ -> pure [], \_ _ -> pure (Left failure)) }
+          err <- errorOf =<< handleMcpMessage testServerInfo defaultCacheHints testStateCodec
+            noNotificationSupport (\_ -> pure ()) handlers anonymousContext
+            (request "resources/read" (Just params))
+          errorCode err `shouldBe` (-32602)
+          pure err
+
+    it "returns the original URI independently of the handler message" $ do
+      err <- readError missing (modernParams ["uri" .= uri])
+      errorData err `shouldBe` Just (object ["uri" .= uri])
+      errorMessage err `shouldBe` "Resource not found: no matching entry"
+
+    it "keeps legacy resource errors unchanged" $ do
+      err <- readError missing (object ["uri" .= uri])
+      errorData err `shouldBe` Nothing
+
+    it "does not attach a URI to other invalid parameters" $ do
+      err <- readError (InvalidParams "bad argument") (modernParams ["uri" .= uri])
+      errorData err `shouldBe` Nothing
+
+    it "does not attach a URI when the request lacks one" $ do
+      err <- readError missing (modernParams [])
+      errorData err `shouldBe` Nothing
+
   describe "Legacy requests" $ do
     it "are served without the modern envelope" $ do
       o <- resultObject =<< run (request "tools/list" Nothing)
