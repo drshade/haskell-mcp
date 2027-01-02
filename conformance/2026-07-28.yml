@@ -1,0 +1,16 @@
+server:
+  # Missing modern metadata currently falls through to ordinary dispatch.
+  - server-stateless:sep-2575-request-meta-invalid-missing-meta
+  - server-stateless:sep-2575-request-meta-invalid-missing-protocol-version
+  - server-stateless:sep-2575-request-meta-invalid-missing-client-capabilities
+  # One check ID is shared by the three HTTP status assertions.
+  - server-stateless:sep-2575-http-server-meta-invalid-400
+  # Version negotiation currently takes precedence over header mismatch.
+  - server-stateless:sep-2575-http-server-header-mismatch-400
+  # Unsupported input requests produce -32603 instead of -32021 and HTTP 400.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  # Warnings also count against the baseline. Resource errors omit data.uri.
+  - sep-2164-resource-not-found:sep-2164-data-uri
+  # The probe submits unsolicited answers without the issued requestState.
+  - input-required-result-ignore-extra-params:sep-2322-ignore-unexpected-params

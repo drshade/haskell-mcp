@@ -1,0 +1,42 @@
+name: MCP conformance
+on:
+  pull_request:
+    paths: &inputs
+      - 'mcp-protocol/**'
+      - 'mcp-server/**'
+      - 'conformance/**'
+      - 'conformance.project'
+      - '.github/workflows/conformance.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: '9.10.3'
+          cabal-version: latest
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: conformance-${{ runner.os }}-ghc-9.10.3-${{ hashFiles('conformance.project', 'conformance/*.cabal', 'mcp-server/*.cabal', 'mcp-protocol/*.cabal') }}
+      - run: cabal update
+      - run: conformance/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-conformance
+          path: dist-newstyle/conformance.*/**/checks.json
