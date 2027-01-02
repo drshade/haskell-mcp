@@ -8,7 +8,8 @@
 -- SSE ones).
 module Spec.HttpTransport (spec) where
 
-import Control.Exception (ErrorCall (..), throwIO)
+import Control.Concurrent (threadDelay)
+import Control.Exception (ErrorCall (..), finally, throwIO)
 import Data.Aeson
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
@@ -57,10 +58,8 @@ app = mcpApplication defaultHttpConfig
         }
         (McpServerInfo "T" "1" "") server
 
--- | POST a JSON body to /mcp and collect the full response, whether it was
--- sent as a single body or streamed (SSE).
-post :: [HTTP.Header] -> Value -> IO (HTTP.Status, [HTTP.Header], BS.ByteString)
-post extraHeaders body = do
+postRequest :: [HTTP.Header] -> Value -> IO Wai.Request
+postRequest extraHeaders body = do
   chunks <- newIORef (BSL.toChunks (encode body))
   let nextChunk = atomicModifyIORef' chunks $ \cs -> case cs of
         []     -> ([], BS.empty)
@@ -74,6 +73,12 @@ post extraHeaders body = do
               : ("Accept", "application/json, text/event-stream")
               : extraHeaders
         }
+  pure req
+
+-- | Collect the full response, whether single JSON or SSE.
+post :: [HTTP.Header] -> Value -> IO (HTTP.Status, [HTTP.Header], BS.ByteString)
+post extraHeaders body = do
+  req <- postRequest extraHeaders body
   out <- newIORef mempty
   result <- newIORef Nothing
   application <- app
@@ -210,6 +215,28 @@ spec = describe "HTTP transport (in-process WAI)" $ do
     map progress (filter ("data: " `BS.isPrefixOf`) (BS.split 10 body))
       `shouldBe` [Just (Number 1), Just (Number 2), Nothing]
     fmap fst (errorIn body) `shouldBe` Just (-32021)
+
+  it "cancels the running handler when the first SSE write fails" $ do
+    released <- newIORef False
+    finished <- newIORef False
+    let slow ctx _ _ = flip finally (writeIORef released True) $ do
+          reportProgress ctx 1 Nothing Nothing
+          threadDelay 5000000
+          writeIORef finished True
+          pure $ Right $ Complete $ toToolResult ("late" :: Text)
+        handlers = noHandlers { tools = Just (\_ -> pure [], slow) }
+        disconnect response = do
+          let (_, _, withBody) = Wai.responseToStream response
+          withBody $ \send -> send (\_ -> ioError (userError "disconnect")) (pure ())
+          pure ResponseReceived
+    application <- mcpApplication defaultHttpConfig (McpServerInfo "T" "1" "") handlers
+    req <- postRequest (modernHeaders "slow") $ toolCall "slow"
+      [ "io.modelcontextprotocol/protocolVersion" .= String "2026-07-28"
+      , "io.modelcontextprotocol/clientCapabilities" .= object []
+      , "progressToken" .= String "p" ]
+    application req disconnect `shouldThrow` anyIOException
+    readIORef released `shouldReturn` True
+    readIORef finished `shouldReturn` False
 
   it "requests input when sampling was declared" $ do
     (status, _, body) <- sample sampling []
